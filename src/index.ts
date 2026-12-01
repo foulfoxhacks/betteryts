@@ -39,7 +39,7 @@ export { Room } from "./rooms/room.ts";
 export { StreamSession } from "./stream/session.ts";
 export { SyncVault } from "./sync/vault.ts";
 import { syncRoutes } from "./sync/routes.ts";
-import { APK_PATH, apkResponse, manifest as appManifest } from "./lib/app-update.ts";
+import { APK_PATH, apkResponse, lastMiss, manifest as appManifest } from "./lib/app-update.ts";
 import type { SyncVault } from "./sync/vault.ts";
 
 import { currentPosition, newHostKey, newRoomCode, ROOM_CODE_RE, originAllowed } from "./rooms/protocol.ts";
@@ -372,12 +372,13 @@ async function vrcProTVPlaylist(url: URL, ctx: ExecutionContext): Promise<Respon
  * the static public/app/update.json is the fallback when GitHub can't be reached. */
 function appUpdate(origin: string, ctx: ExecutionContext): Promise<Response> {
 	return cached("app-update-v2", ctx, async () => {
-		const m = await appManifest(origin).catch(() => null);
+		let miss = "";
+		const m = await appManifest(origin).catch((e: unknown) => ((miss = String(e).slice(0, 120)), null));
 		if (m) return new Response(JSON.stringify(m, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } });
 		// The fallback is never cached, here or by browsers: a single failed lookup (GitHub busy, a
 		// release still uploading) used to pin the old version for hours.
 		const fallback = await env.ASSETS.fetch(new Request(new URL("/app/update.json", origin)));
-		return new Response(fallback.body, { status: fallback.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+		return new Response(fallback.body, { status: fallback.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Update-Fallback": (miss || lastMiss).replace(/[^ -~]/g, "?") } });
 	});
 }
 

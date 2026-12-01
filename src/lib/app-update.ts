@@ -39,18 +39,24 @@ async function notes(f: typeof fetch): Promise<{ body?: string; published_at?: s
 	}
 }
 
+/** Why the last manifest() returned null (sent as a response header on the fallback). */
+export let lastMiss = "";
+
 /** The update manifest for the app, or null when the release lacks what the updater needs. */
 export async function manifest(origin: string, f: typeof fetch = fetch): Promise<Record<string, unknown> | null> {
 	const [sums, info, size, rel] = await Promise.all([
 		text(f, "SHA256SUMS.txt"),
 		text(f, "BUILD-INFO.txt"),
-		get(f, `${DOWNLOAD}/${APK_NAME}`, { method: "HEAD" }).then((r) => (r.ok ? Number(r.headers.get("Content-Length")) : 0)),
+		get(f, `${DOWNLOAD}/${APK_NAME}`, { method: "HEAD" }).then((r) => (r.ok ? Number(r.headers.get("Content-Length")) : -r.status)),
 		notes(f),
 	]);
 	const sha = sums?.split("\n").map((l) => l.trim().split(/\s+/)).find((p) => p[1] === APK_NAME)?.[0]?.toLowerCase();
 	const code = Number(/^VersionCode:\s*(\d+)\s*$/m.exec(info ?? "")?.[1]);
 	const name = /^Version:\s*(\S+)\s*$/m.exec(info ?? "")?.[1];
-	if (!sha || !/^[0-9a-f]{64}$/.test(sha) || !Number.isInteger(code) || code <= 0 || !name || !(size > 0)) return null;
+	if (!sha || !/^[0-9a-f]{64}$/.test(sha) || !Number.isInteger(code) || code <= 0 || !name || !(size > 0)) {
+		lastMiss = `sums:${sums ? "ok" : "missing"} info:${info ? "ok" : "missing"} apk:${size}`;
+		return null;
+	}
 	const body = (rel.body ?? "").replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 600);
 	return {
 		packageName: PACKAGE,
