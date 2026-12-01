@@ -36,7 +36,8 @@ fn now_ms() -> u64 {
 /// `obs.scene` text = scene name; `obs.text` text = "Source name|text".
 /// `vrchat.chatbox` text = chatbox message; `vrchat.param` text = "Name=value".
 /// `intiface` = haptics (Level commands only; physical limits; needs the owner's consent).
-pub const OUTPUTS: [&str; 8] = [
+/// `var.set` / `var.add` = variables (`Set { name, value }`; applied by the engine when accepted).
+pub const OUTPUTS: [&str; 10] = [
     "console",
     "twitch.chat",
     "overlay.alert",
@@ -45,6 +46,8 @@ pub const OUTPUTS: [&str; 8] = [
     "vrchat.chatbox",
     "vrchat.param",
     "intiface",
+    "var.set",
+    "var.add",
 ];
 
 /// Text actions (delay ms, output, text) from one event's accepted plans.
@@ -137,6 +140,7 @@ pub fn default_limits(output: &str) -> OutputLimits {
         "obs.scene" => 10,
         "twitch.chat" | "vrchat.chatbox" => 20,
         "obs.text" | "console" => 30,
+        "var.set" | "var.add" => 120,
         _ => 60,
     };
     OutputLimits {
@@ -223,12 +227,94 @@ pub fn init(
     Ok(())
 }
 
+pub const VARS_SCHEMA: u32 = 1;
+static VARS_PATH: OnceLock<std::path::PathBuf> = OnceLock::new();
+static VARS_SAVED: Mutex<BTreeMap<String, f64>> = Mutex::new(BTreeMap::new());
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct VarsFile {
+    schema: u32,
+    vars: BTreeMap<String, f64>,
+}
+
+/// Parse `variables.json` (owner edits or the saved file); invalid entries are dropped by the engine.
+pub fn parse_vars(json: &str) -> Result<BTreeMap<String, f64>, String> {
+    if json.len() > 64 * 1024 {
+        return Err("variables file is larger than 64 KB".into());
+    }
+    let f: VarsFile = serde_json::from_str(json).map_err(|e| format!("variables are invalid: {e}"))?;
+    if f.schema != VARS_SCHEMA {
+        return Err(format!("variables schema {} isn't supported", f.schema));
+    }
+    let mut e = Engine::default();
+    e.set_vars(f.vars);
+    Ok(e.vars().clone())
+}
+
+pub fn vars_json() -> Result<String, String> {
+    let vars = STATE.get().and_then(|s| s.engine.lock().ok().map(|e| e.vars().clone())).unwrap_or_default();
+    serde_json::to_string_pretty(&VarsFile { schema: VARS_SCHEMA, vars }).map_err(|e| e.to_string())
+}
+
+/// Write `variables.json` atomically when the values changed since the last write.
+fn persist_vars(vars: &BTreeMap<String, f64>) {
+    let (Some(path), Ok(mut saved)) = (VARS_PATH.get(), VARS_SAVED.lock()) else {
+        return;
+    };
+    if *saved == *vars {
+        return;
+    }
+    let body = serde_json::to_string_pretty(&VarsFile {
+        schema: VARS_SCHEMA,
+        vars: vars.clone(),
+    })
+    .unwrap_or_default();
+    let tmp = path.with_extension("json.tmp");
+    match std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, path)) {
+        Ok(()) => *saved = vars.clone(),
+        Err(e) => eprintln!("BetterYTS Stream: variables: {e}"),
+    }
+}
+
+/// Load saved variables at start (missing file = none; a damaged file is reported and kept).
+pub fn load_vars(path: &std::path::Path) {
+    let _ = VARS_PATH.set(path.to_owned());
+    let vars = match std::fs::read_to_string(path) {
+        Ok(s) => parse_vars(&s).unwrap_or_else(|e| {
+            eprintln!("BetterYTS Stream: {e}");
+            BTreeMap::new()
+        }),
+        Err(_) => BTreeMap::new(),
+    };
+    if let Ok(mut saved) = VARS_SAVED.lock() {
+        *saved = vars.clone();
+    }
+    if let Some(Ok(mut e)) = STATE.get().map(|s| s.engine.lock()) {
+        e.set_vars(vars);
+    }
+}
+
+/// Owner edit (e.g. reset a goal): validate, apply, save.
+pub fn save_vars(json: &str) -> Result<usize, String> {
+    let vars = parse_vars(json)?;
+    let n = vars.len();
+    let state = STATE.get().ok_or("automation isn't running")?;
+    let mut e = state.engine.lock().map_err(|_| "engine unavailable".to_owned())?;
+    e.set_vars(vars);
+    persist_vars(e.vars());
+    Ok(n)
+}
+
 /// Feed one source event; each text goes to its output at its planned time.
 pub fn feed(ev: &Event) {
     let Some(state) = STATE.get() else { return };
     let now = now_ms();
     let mut rng = XorShift::new(now ^ 0x5bd1_e995);
-    if let Ok(outcomes) = state.engine.lock().map(|mut e| e.handle(ev, now, &mut rng)) {
+    if let Ok(outcomes) = state.engine.lock().map(|mut e| {
+        let o = e.handle(ev, now, &mut rng);
+        persist_vars(e.vars());
+        o
+    }) {
         crate::audit::outcomes(now, ev, &outcomes);
         dispatch(accepted_texts(outcomes));
     }
@@ -239,11 +325,11 @@ pub fn feed(ev: &Event) {
 pub fn run_chain(id: &str, ev: &Event) -> &'static str {
     let Some(state) = STATE.get() else { return "no_match" };
     let now = now_ms();
-    let Ok(outcome) = state
-        .engine
-        .lock()
-        .map(|mut e| e.handle_chain(id, ev, now, &mut XorShift::new(now ^ 0x9e37_79b9)))
-    else {
+    let Ok(outcome) = state.engine.lock().map(|mut e| {
+        let o = e.handle_chain(id, ev, now, &mut XorShift::new(now ^ 0x9e37_79b9));
+        persist_vars(e.vars());
+        o
+    }) else {
         return "no_match";
     };
     let status = match &outcome {
@@ -610,5 +696,19 @@ mod tests {
             accepted_texts(vec![plan(Command::Level { level: 0.25, duration_ms: 500 })]),
             vec![(0, "intiface".into(), "0.25:500".into())]
         );
+    }
+
+    #[test]
+    fn variables_file() {
+        let v = parse_vars(r#"{"schema":1,"vars":{"gifts":3,"bad name":1}}"#).unwrap();
+        assert_eq!(v.into_iter().collect::<Vec<_>>(), vec![("gifts".to_owned(), 3.0)]);
+        assert!(parse_vars(r#"{"schema":2,"vars":{}}"#).is_err());
+    }
+
+    #[test]
+    fn editor_variable_step_parses() {
+        let ui = r#"{"schema":1,"chains":[{"id":"c1","name":"Count gifts","enabled":true,"trigger":{"kinds":["gift"],"platforms":[],"when":"always"},"steps":[{"do":{"output":"var.add","command":{"set":{"name":"gifts","value":1}}}},{"do":{"output":"console","command":{"text":"{var.gifts} gifts"}}}],"cooldown_ms":0,"per_user_cooldown_ms":0}]}"#;
+        let chains = parse_chains(ui).unwrap();
+        assert!(matches!(&chains[0].steps[0], Step::Do(Action { command: Command::Set { name, .. }, .. }) if name == "gifts"));
     }
 }

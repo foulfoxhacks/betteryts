@@ -141,6 +141,8 @@ pub struct Event {
     pub amount: f64,
     /// Extra adapter-specific fields (gift name, OSC address, ...).
     pub fields: BTreeMap<String, Value>,
+    /// The engine's variables when this event is evaluated (filled by [`crate::Engine`]).
+    pub vars: BTreeMap<String, f64>,
 }
 
 pub const MAX_ID: usize = 128;
@@ -230,6 +232,7 @@ impl Event {
             text: clean(raw.text, "text", MAX_TEXT)?,
             amount: raw.amount,
             fields,
+            vars: BTreeMap::new(),
         })
     }
 

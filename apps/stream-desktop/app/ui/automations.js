@@ -12,7 +12,9 @@
 
 	// A chain the simple editor can show: only `do console text` and `delay` steps.
 	const WHERE = { console: "show", "overlay.alert": "alert", "twitch.chat": "say in chat", "obs.scene": "OBS scene", "obs.text": "OBS text", "vrchat.chatbox": "VRChat chatbox", "vrchat.param": "VRChat parameter", intiface: "haptics (Intiface)" };
-	const simple = (c) => c.steps.every((s) => s.delay || (s.do && WHERE[s.do.output] && s.do.command.text !== undefined));
+	const isVar = (s) => s.do && s.do.output === "var.add" && s.do.command.set;
+	const simple = (c) => c.steps.every((s) => s.delay || isVar(s) || (s.do && WHERE[s.do.output] && s.do.command.text !== undefined));
+	const label = (s) => (isVar(s) ? `add ${s.do.command.set.value} to ${s.do.command.set.name}` : `${WHERE[s.do.output] || s.do.output} “${s.do.command.text}”`);
 	const minAmount = (c) => (c.trigger.when && c.trigger.when.ge ? c.trigger.when.ge[1].const : 0);
 
 	function timeline(list) {
@@ -20,7 +22,7 @@
 		const out = [];
 		for (const s of list) {
 			if (s.delay) t += s.delay.ms;
-			else if (s.do) out.push(`${(t / 1000).toFixed(1)} s — ${WHERE[s.do.output] || s.do.output} “${s.do.command.text}”`);
+			else if (s.do) out.push(`${(t / 1000).toFixed(1)} s — ${label(s)}`);
 		}
 		return out;
 	}
@@ -60,7 +62,7 @@
 	function renderSteps() {
 		$("step-list").replaceChildren(
 			...steps.map((s, i) => {
-				const li = el("li", "", s.delay ? `Wait ${s.delay.ms} ms` : `${WHERE[s.do.output]} “${s.do.command.text}”`);
+				const li = el("li", "", s.delay ? `Wait ${s.delay.ms} ms` : label(s));
 				const x = el("button", "btn small", "×");
 				x.onclick = () => ((steps.splice(i, 1), renderSteps()));
 				li.append(" ", x);
@@ -73,6 +75,13 @@
 	$("add-text").onclick = () => {
 		const t = $("step-text").value.trim().slice(0, 200);
 		if (t) steps.push({ do: { output: $("step-output").value, command: { text: t } } }), ($("step-text").value = ""), renderSteps();
+	};
+	$("add-var").onclick = () => {
+		const name = $("step-var").value.trim();
+		const value = Number($("step-var-n").value);
+		if (!/^[A-Za-z0-9_]{1,32}$/.test(name) || !Number.isFinite(value)) return toast("Variable names use letters, digits and _; the amount must be a number.");
+		steps.push({ do: { output: "var.add", command: { set: { name, value } } } });
+		renderSteps();
 	};
 	$("add-wait").onclick = () => {
 		const ms = Math.min(600000, Math.max(0, Math.round(Number($("step-wait").value) || 0)));
@@ -126,6 +135,17 @@
 		);
 	}
 
+	// Variables: edited as JSON, validated in Rust.
+	async function loadVars() {
+		$("vars-json").value = JSON.stringify(JSON.parse(await invoke("variables_get")), null, 2);
+	}
+	$("vars-save").addEventListener("click", () =>
+		run(async () => {
+			const n = await invoke("variables_save", { json: $("vars-json").value });
+			toast(`${n} variable${n === 1 ? "" : "s"} saved.`);
+		}),
+	);
+
 	// Live input rules: edited as JSON, validated in Rust.
 	const EXAMPLE = { schema: 1, rules: [{ id: "head-pat", enabled: false, include: ["Contact_Head*"], exclude: [], deadzone: 0.1, scale: 1, smoothing: 0, mode: { trigger: { threshold: 0.5, rearm: 0.2 } } }] };
 	async function loadInputs() {
@@ -176,6 +196,7 @@
 				await load();
 				await loadLimits();
 				await loadInputs();
+				await loadVars();
 				showHaptics(await invoke("get_settings"));
 			});
 		};

@@ -517,6 +517,17 @@ fn set_haptics(state: tauri::State<'_, AppState>, adult: bool, controls_device: 
     Ok(s.clone())
 }
 
+#[tauri::command]
+fn variables_get() -> Res<String> {
+    automation::vars_json()
+}
+
+/// Owner edit of variables (`variables.json`), e.g. to reset a goal; applies immediately.
+#[tauri::command]
+fn variables_save(json: String) -> Res<usize> {
+    automation::save_vars(&json)
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .setup(|app| {
@@ -594,6 +605,7 @@ fn main() {
                 Box::new(move |t: &str| twitch::reply(&chat_twitch, t)),
                 obs,
             )?;
+            automation::load_vars(&dir.join("variables.json"));
             let youtube = Arc::new(youtube::Shared {
                 settings: settings.clone(),
                 path: path.clone(),
@@ -690,7 +702,9 @@ fn main() {
             set_vrchat_input,
             inputs_get,
             inputs_save,
-            set_haptics
+            set_haptics,
+            variables_get,
+            variables_save
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

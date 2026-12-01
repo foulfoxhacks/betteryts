@@ -8,7 +8,8 @@ use crate::event::{Event, Role, Value};
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Operand {
-    /// `kind`, `platform`, `text`, `amount`, `actor.id`, `actor.name`, `actor.role` or `field.<name>`.
+    /// `kind`, `platform`, `text`, `amount`, `actor.id`, `actor.name`, `actor.role`, `field.<name>`
+    /// or `var.<name>` (a variable; missing variables count as 0).
     Field(String),
     Const(Value),
 }
@@ -44,7 +45,7 @@ fn role_str(role: Role) -> &'static str {
     }
 }
 
-fn resolve(op: &Operand, ev: &Event) -> Option<Value> {
+pub fn resolve(op: &Operand, ev: &Event) -> Option<Value> {
     match op {
         Operand::Const(v) => Some(v.clone()),
         Operand::Field(name) => match name.as_str() {
@@ -55,7 +56,10 @@ fn resolve(op: &Operand, ev: &Event) -> Option<Value> {
             "actor.id" => ev.actor.as_ref().map(|a| Value::Text(a.id.clone())),
             "actor.name" => ev.actor.as_ref().map(|a| Value::Text(a.name.clone())),
             "actor.role" => ev.actor.as_ref().map(|a| Value::Text(role_str(a.role).into())),
-            other => other.strip_prefix("field.").and_then(|k| ev.fields.get(k).cloned()),
+            other => match other.strip_prefix("var.") {
+                Some(v) => Some(Value::Float(ev.vars.get(v).copied().unwrap_or(0.0))),
+                None => other.strip_prefix("field.").and_then(|k| ev.fields.get(k).cloned()),
+            },
         },
     }
 }

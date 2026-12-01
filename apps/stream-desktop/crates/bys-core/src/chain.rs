@@ -186,6 +186,10 @@ impl<R: Rng> Planner<'_, R> {
                     if self.out.len() >= MAX_ACTIONS {
                         return Err(PlanError::TooManyActions);
                     }
+                    let mut action = action.clone();
+                    if let Command::Text(t) = &action.command {
+                        action.command = Command::Text(fill(t, self.event));
+                    }
                     self.out.push(Planned {
                         at_ms: self.clock,
                         action: action.clone(),
@@ -231,6 +235,39 @@ impl<R: Rng> Planner<'_, R> {
 }
 
 /// Expand a chain into a bounded, time-ordered plan for one event.
+pub const MAX_TEXT_OUT: usize = 500;
+
+/// Text templates: `{actor.name}`, `{amount}`, `{var.goal}`, ... (any condition field). Unknown or
+/// malformed placeholders are left as written; the result is capped at [`MAX_TEXT_OUT`] characters.
+pub fn fill(template: &str, ev: &Event) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('{') {
+        out.push_str(rest.get(..start).unwrap_or(""));
+        let after = rest.get(start + 1..).unwrap_or("");
+        let Some(end) = after.find('}').filter(|e| *e <= 64) else {
+            out.push('{');
+            rest = after;
+            continue;
+        };
+        let key = after.get(..end).unwrap_or("");
+        match crate::condition::resolve(&crate::condition::Operand::Field(key.into()), ev) {
+            Some(v) if !key.is_empty() => out.push_str(&v.to_string()),
+            _ => {
+                out.push('{');
+                out.push_str(key);
+                out.push('}');
+            }
+        }
+        rest = after.get(end + 1..).unwrap_or("");
+        if out.chars().count() > MAX_TEXT_OUT {
+            break;
+        }
+    }
+    out.push_str(rest);
+    out.chars().take(MAX_TEXT_OUT).collect()
+}
+
 pub fn plan(chain: &Chain, event: &Event, rng: &mut impl Rng) -> Result<Plan, PlanError> {
     chain.trigger.when.validate().map_err(PlanError::BadCondition)?;
     let mut p = Planner {
@@ -363,5 +400,16 @@ mod tests {
         assert!(!t.matches(&ev(1.0)), "wrong platform");
         t.platforms.clear();
         assert!(t.matches(&ev(1.0)));
+    }
+
+    #[test]
+    fn templates_fill_fields_and_vars() {
+        let mut e = ev(5.0);
+        e.vars.insert("goal".into(), 3.0);
+        assert_eq!(
+            fill("Thanks {actor.name}! {amount} gifts, goal {var.goal}/10 {nope} {", &e),
+            "Thanks v! 5 gifts, goal 3/10 {nope} {"
+        );
+        assert_eq!(fill(&"{amount}".repeat(400), &e).chars().count(), MAX_TEXT_OUT.min(400));
     }
 }

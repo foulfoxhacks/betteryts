@@ -31,9 +31,17 @@ pub struct Engine {
     pub governor: Governor,
     last_run: HashMap<String, u64>,
     last_run_by_user: HashMap<(String, String), u64>,
+    vars: std::collections::BTreeMap<String, f64>,
 }
 
 pub const MAX_CHAINS: usize = 500;
+pub const MAX_VARS: usize = 100;
+const VAR_LIMIT: f64 = 1e12;
+
+/// Variable names: 1-32 ASCII letters, digits or `_`.
+pub fn valid_var(name: &str) -> bool {
+    (1..=32).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
 
 impl Engine {
     pub fn new(governor: Governor) -> Self {
@@ -63,6 +71,40 @@ impl Engine {
         &self.chains
     }
 
+    pub fn vars(&self) -> &std::collections::BTreeMap<String, f64> {
+        &self.vars
+    }
+
+    /// Replace all variables (loaded from disk or edited by the owner); invalid entries are dropped.
+    pub fn set_vars(&mut self, vars: std::collections::BTreeMap<String, f64>) {
+        self.vars = vars
+            .into_iter()
+            .filter(|(k, v)| valid_var(k) && v.is_finite())
+            .map(|(k, v)| (k, v.clamp(-VAR_LIMIT, VAR_LIMIT)))
+            .take(MAX_VARS)
+            .collect();
+    }
+}
+
+/// Apply an accepted plan's `var.set` / `var.add` actions (`Set { name, value }` with a number).
+fn apply_vars(vars: &mut std::collections::BTreeMap<String, f64>, plan: &Plan) {
+    for p in &plan.actions {
+        let chain::Command::Set { name, value } = &p.action.command else { continue };
+        let add = match p.action.output.as_str() {
+            "var.set" => false,
+            "var.add" => true,
+            _ => continue,
+        };
+        let Some(x) = value.as_f64().filter(|x| x.is_finite()) else { continue };
+        if !valid_var(name) || (!vars.contains_key(name) && vars.len() >= MAX_VARS) {
+            continue;
+        }
+        let v = vars.entry(name.clone()).or_insert(0.0);
+        *v = if add { *v + x } else { x }.clamp(-VAR_LIMIT, VAR_LIMIT);
+    }
+}
+
+impl Engine {
     /// Process one event at `now_ms`. Accepted plans are recorded by the governor and cooldowns
     /// start; the caller schedules their actions relative to `now_ms`.
     pub fn handle(&mut self, ev: &Event, now_ms: u64, rng: &mut impl Rng) -> Vec<Outcome> {
@@ -77,13 +119,15 @@ impl Engine {
 
     fn evaluate(&mut self, ev: &Event, now_ms: u64, rng: &mut impl Rng, only: Option<&str>) -> Vec<Outcome> {
         let origin = if ev.is_owner_origin() { Origin::Owner } else { Origin::Audience };
+        let mut ev = ev.clone();
+        ev.vars = self.vars.clone();
         let user = ev.actor.as_ref().map(|a| format!("{}:{}", ev.platform.as_str(), a.id));
         let mut out = Vec::new();
-        for chain in self
-            .chains
-            .iter()
-            .filter(|c| only.is_none_or(|id| c.id == id) && c.enabled && c.trigger.matches(ev))
-        {
+        // Chains run in order; one that changes a variable is seen by the chains after it.
+        for chain in self.chains.iter().filter(|c| only.is_none_or(|id| c.id == id) && c.enabled) {
+            if !chain.trigger.matches(&ev) {
+                continue;
+            }
             let since = |last: Option<&u64>, cd: u64| last.map(|t| (t.saturating_add(cd)).saturating_sub(now_ms)).filter(|r| *r > 0);
             if let Some(remaining_ms) = since(self.last_run.get(&chain.id), chain.cooldown_ms) {
                 out.push(Outcome::Cooldown {
@@ -101,7 +145,7 @@ impl Engine {
                 });
                 continue;
             }
-            let planned = match chain::plan(chain, ev, rng) {
+            let planned = match chain::plan(chain, &ev, rng) {
                 Ok(p) => p,
                 Err(error) => {
                     out.push(Outcome::PlanFailed {
@@ -113,6 +157,8 @@ impl Engine {
             };
             match self.governor.check(&planned, origin, now_ms) {
                 Ok(plan) => {
+                    apply_vars(&mut self.vars, &plan);
+                    ev.vars = self.vars.clone();
                     self.last_run.insert(chain.id.clone(), now_ms);
                     if let Some(u) = &user {
                         self.last_run_by_user.insert((chain.id.clone(), u.clone()), now_ms);
@@ -227,5 +273,33 @@ mod tests {
         assert_eq!(e.handle_chain("zzz", &gift("u"), 2, &mut rng), None);
         let chat = Event::new(Platform::Twitch, EventKind::Chat, RawEvent { id: "c", ..Default::default() }).unwrap();
         assert_eq!(e.handle_chain("b", &chat, 3, &mut rng), None, "the trigger must still match");
+    }
+
+    #[test]
+    fn variables_count_and_feed_conditions() {
+        let mut g = Governor::new();
+        g.configure("var.add", OutputLimits::digital_default());
+        g.configure("chat", OutputLimits::digital_default());
+        let mut e = Engine::new(g);
+        let add = Step::Do(Action {
+            output: "var.add".into(),
+            command: Command::Set {
+                name: "gifts".into(),
+                value: event::Value::Int(1),
+            },
+        });
+        let mut count = chain("count", "chat", 0, 0);
+        count.steps = vec![add];
+        let mut goal = chain("goal", "chat", 0, 0);
+        goal.trigger.when = Cond::Ge(condition::Operand::Field("var.gifts".into()), condition::Operand::Const(event::Value::Int(2)));
+        e.set_chains(vec![count, goal]).unwrap();
+        let mut rng = XorShift::new(1);
+        let first = e.handle(&gift("a"), 0, &mut rng);
+        assert_eq!(first.len(), 1, "goal not reached yet");
+        let second = e.handle(&gift("b"), 1, &mut rng);
+        assert_eq!(second.len(), 2, "count runs first, then the goal sees 2");
+        assert_eq!(e.vars().get("gifts"), Some(&2.0));
+        e.set_vars([("ok".to_owned(), 1.0), ("bad name".to_owned(), 1.0), ("inf".to_owned(), f64::INFINITY)].into());
+        assert_eq!(e.vars().len(), 1);
     }
 }
