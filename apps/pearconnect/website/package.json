@@ -19,5 +19,8 @@
     "vitepress": "2.0.0-alpha.20",
     "vue": "^3.5.0",
     "wrangler": "^4.129.0"
+  },
+  "overrides": {
+    "ws": "8.23.1"
   }
 }
