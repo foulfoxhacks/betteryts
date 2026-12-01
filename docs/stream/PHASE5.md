@@ -36,4 +36,4 @@ Phase 5 goal: BetterYTS Stream is easy to install and keep current on every plat
 
 ### Release
 - [x] **Release 0.4.0 draft verified** (2026-12-01): the `.msi`, setup `.exe` and `.deb` match their `.sha256` files (`sha256sum -c` now works directly). Still a draft; the owner publishes.
-- [ ] **Release 0.5.0:** tag `stream-desktop-v0.5.0`, verify the draft's checksums, and publish when the owner says so.
+- [ ] **Release 0.5.0:** version 0.5.0; tag `stream-desktop-v0.5.0` builds the **draft** (.msi, .exe, .deb, .rpm, .AppImage, Flatpak manifest); verify every checksum; publish when the owner says so.
