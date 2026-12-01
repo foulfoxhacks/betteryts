@@ -218,6 +218,6 @@ The governor applies hard limits that **no chain, API call or viewer can raise**
 | **0** | Workspace, `bys-core` (events, conditions, chains, planner, governor), `bys-osc` codec, CI (`fmt`, `clippy -D warnings`, tests, `cargo audit`) | Tests green in CI |
 | **1** ✅ | Tauri shell + **Get Live** console; `bys-stream-api`; Pear Desktop + BetterYTS player destination; `bys-store` + keychain; MSI and deb builds | A streamer runs a session end to end without PearConnect |
 | **2** ✅ | TikTok (unofficial WS) and Twitch sources; chat replies; overlays; Streamer.bot / TikFinity compatibility | Requests and gifts from TikTok and Twitch drive chains and the queue |
-| **3** | Chain editor UI, variables, OBS, VRChat OSC, local API, YouTube official API | Creators automate scenes and avatars without code |
+| **3** ✅ | Chain editor UI, OBS, VRChat OSC, local API, YouTube official API (variables moved to Phase 4) | Creators automate scenes and avatars without code |
 | **4** | OSCQuery, live input, haptics behind the governor, paid requests (provider + legal review) | Opt-in hardware with every safety rule in §8 tested |
 | **5** | Signing, updater, AppImage/rpm/Flatpak/macOS, retire PearConnect Desktop | PearConnect users migrated |

@@ -69,7 +69,9 @@ Phase 2 is done. Continue with [docs/stream/PHASE3.md](stream/PHASE3.md):
 5. ~~VRChat OSC~~ ✅
 6. ~~Local API~~ ✅
 7. ~~YouTube official API~~ ✅ (`bys-youtube`, guide `docs/stream/youtube.md`)
-8. Release 0.3.0
+8. Release 0.3.0: prepared (draft from tag `stream-desktop-v0.3.0`); publishing waits on the owner
+
+Then [docs/stream/PHASE4.md](stream/PHASE4.md) (draft): emergency stop + audit log first.
 
 ## Waiting on the owner
 
@@ -77,7 +79,7 @@ Phase 2 is done. Continue with [docs/stream/PHASE3.md](stream/PHASE3.md):
 
 - ~~TikTok signing~~: decided, TikFinity only. Its source is built; gift / like / follow / share fields still need checking against a live TikFinity.
 - **Discord application `1545979656262389900`:** rename it so presence reads "BetterYTS Stream", or create a new one and update `bys_discord::CLIENT_ID`.
-- **Publish decisions:** `stream-desktop-v0.2.0` is **published** as a pre-release (2026-11-25, downloads verified against their SHA-256). `stream-desktop-v0.1.0` is still a draft (superseded). Builds are unsigned until code signing is set up. The next tag (0.3.0) adds the local overlay.
+- **Publish decisions:** `stream-desktop-v0.2.0` is **published** as a pre-release (2026-11-25, downloads verified against their SHA-256). `stream-desktop-v0.1.0` is still a draft (superseded). Builds are unsigned until code signing is set up. `stream-desktop-v0.3.0` (Phase 3: automations, OBS, VRChat OSC, local overlay, local API, YouTube official API) is prepared as a **draft**; publish only when the owner says so.
 
 ## Other projects (not in this repo)
 
