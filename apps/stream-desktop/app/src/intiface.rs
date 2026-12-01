@@ -33,8 +33,20 @@ fn msg(name: &str, id: u32, mut body: Value) -> String {
     json!([{ name: body }]).to_string()
 }
 
-/// (device index, scalar indexes of its vibrators) from a `DeviceList` answer.
-pub fn vibrators(answer: &Value) -> Vec<(u64, Vec<usize>)> {
+/// What an output drives: `Vibrate`, `Rotate`, `Oscillate` (ScalarCmd) or `Linear` (LinearCmd).
+pub fn actuator(output: &str) -> Option<&'static str> {
+    match output {
+        "intiface" => Some("Vibrate"),
+        "intiface.rotate" => Some("Rotate"),
+        "intiface.oscillate" => Some("Oscillate"),
+        "intiface.linear" => Some("Linear"),
+        _ => None,
+    }
+}
+
+/// (device index, feature indexes of that actuator kind) from a `DeviceList` answer.
+pub fn devices(answer: &Value, kind: &str) -> Vec<(u64, Vec<usize>)> {
+    let list = if kind == "Linear" { "LinearCmd" } else { "ScalarCmd" };
     answer
         .pointer("/0/DeviceList/Devices")
         .and_then(Value::as_array)
@@ -43,11 +55,11 @@ pub fn vibrators(answer: &Value) -> Vec<(u64, Vec<usize>)> {
         .take(32)
         .filter_map(|d| {
             let idx = d.get("DeviceIndex")?.as_u64()?;
-            let scalars = d.pointer("/DeviceMessages/ScalarCmd")?.as_array()?;
-            let vib: Vec<usize> = scalars
+            let features = d.get("DeviceMessages")?.get(list)?.as_array()?;
+            let vib: Vec<usize> = features
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| s.get("ActuatorType").and_then(Value::as_str) == Some("Vibrate"))
+                .filter(|(_, s)| kind == "Linear" || s.get("ActuatorType").and_then(Value::as_str) == Some(kind))
                 .map(|(i, _)| i)
                 .take(16)
                 .collect();
@@ -56,11 +68,17 @@ pub fn vibrators(answer: &Value) -> Vec<(u64, Vec<usize>)> {
         .collect()
 }
 
-pub fn scalar_cmd(id: u32, device: u64, indexes: &[usize], level: f32) -> String {
-    let scalars: Vec<Value> = indexes
-        .iter()
-        .map(|i| json!({ "Index": i, "Scalar": level.clamp(0.0, 1.0), "ActuatorType": "Vibrate" }))
-        .collect();
+/// Linear: move to `level` (position 0..1) over `duration_ms`. Others: run at `level`.
+pub fn command(id: u32, device: u64, indexes: &[usize], kind: &str, level: f32, duration_ms: u32) -> String {
+    let level = level.clamp(0.0, 1.0);
+    if kind == "Linear" {
+        let vectors: Vec<Value> = indexes
+            .iter()
+            .map(|i| json!({ "Index": i, "Duration": duration_ms, "Position": level }))
+            .collect();
+        return msg("LinearCmd", id, json!({ "DeviceIndex": device, "Vectors": vectors }));
+    }
+    let scalars: Vec<Value> = indexes.iter().map(|i| json!({ "Index": i, "Scalar": level, "ActuatorType": kind })).collect();
     msg("ScalarCmd", id, json!({ "DeviceIndex": device, "Scalars": scalars }))
 }
 
@@ -113,19 +131,19 @@ pub fn stop_all(url: &str) -> Result<(), String> {
     call(&mut ws, msg("StopAllDevices", 2, json!({}))).map(|_| ())
 }
 
-/// Vibrate every connected vibrator at `level` for `duration_ms`, unless `cancelled()` turns true.
-/// Always ends with an explicit stop.
-pub fn vibrate(url: &str, level: f32, duration_ms: u32, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+/// Drive every connected actuator of `kind` at `level` for `duration_ms`, unless `cancelled()`
+/// turns true. Always ends with an explicit stop.
+pub fn actuate(url: &str, kind: &str, level: f32, duration_ms: u32, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
     let mut ws = open(url)?;
     handshake(&mut ws)?;
-    let devices = vibrators(&call(&mut ws, msg("RequestDeviceList", 2, json!({})))?);
+    let devices = devices(&call(&mut ws, msg("RequestDeviceList", 2, json!({})))?, kind);
     if devices.is_empty() {
-        return Err("no vibrating device is connected in Intiface".into());
+        return Err(format!("no device with a {kind} actuator is connected in Intiface"));
     }
     let mut id = 3;
     let mut result = Ok(());
     for (device, indexes) in &devices {
-        if let Err(e) = call(&mut ws, scalar_cmd(id, *device, indexes, level)) {
+        if let Err(e) = call(&mut ws, command(id, *device, indexes, kind, level, duration_ms)) {
             result = Err(e);
         }
         id += 1;
@@ -152,8 +170,14 @@ mod tests {
                 { "StepCount": 20, "ActuatorType": "Vibrate" }, { "StepCount": 10, "ActuatorType": "Rotate" }, { "StepCount": 20, "ActuatorType": "Vibrate" }] } },
             { "DeviceIndex": 1, "DeviceName": "Stroker", "DeviceMessages": { "LinearCmd": [{}] } }
         ] } }]);
-        assert_eq!(vibrators(&list), vec![(0, vec![0, 2])], "only vibrators");
-        let cmd: Value = serde_json::from_str(&scalar_cmd(3, 0, &[0, 2], 7.0)).unwrap();
+        assert_eq!(devices(&list, "Vibrate"), vec![(0, vec![0, 2])], "only vibrators");
+        assert_eq!(devices(&list, "Rotate"), vec![(0, vec![1])]);
+        assert_eq!(devices(&list, "Linear"), vec![(1, vec![0])]);
+        let lin: Value = serde_json::from_str(&command(4, 1, &[0], "Linear", 0.5, 800)).unwrap();
+        assert_eq!(lin.pointer("/0/LinearCmd/Vectors/0/Duration"), Some(&json!(800)));
+        assert_eq!(actuator("intiface.oscillate"), Some("Oscillate"));
+        assert_eq!(actuator("intiface.shock"), None);
+        let cmd: Value = serde_json::from_str(&command(3, 0, &[0, 2], "Vibrate", 7.0, 0)).unwrap();
         assert_eq!(cmd.pointer("/0/ScalarCmd/Scalars/1/Scalar"), Some(&json!(1.0)), "level clamped");
         assert!(!loopback("ws://evil.example:12345") && loopback("ws://127.0.0.1:12345"));
     }

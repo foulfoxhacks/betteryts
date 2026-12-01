@@ -35,9 +35,10 @@ fn now_ms() -> u64 {
 /// Outputs automation text can go to.
 /// `obs.scene` text = scene name; `obs.text` text = "Source name|text".
 /// `vrchat.chatbox` text = chatbox message; `vrchat.param` text = "Name=value".
-/// `intiface` = haptics (Level commands only; physical limits; needs the owner's consent).
+/// `intiface*` = haptics (vibrate / rotate / oscillate / linear): Level commands only, physical
+/// limits, and they need the owner's consent.
 /// `var.set` / `var.add` = variables (`Set { name, value }`; applied by the engine when accepted).
-pub const OUTPUTS: [&str; 10] = [
+pub const OUTPUTS: [&str; 13] = [
     "console",
     "twitch.chat",
     "overlay.alert",
@@ -46,9 +47,17 @@ pub const OUTPUTS: [&str; 10] = [
     "vrchat.chatbox",
     "vrchat.param",
     "intiface",
+    "intiface.rotate",
+    "intiface.oscillate",
+    "intiface.linear",
     "var.set",
     "var.add",
 ];
+
+/// Haptic outputs (Intiface): they only take governor-checked levels.
+fn haptic(output: &str) -> bool {
+    crate::intiface::actuator(output).is_some()
+}
 
 /// Text actions (delay ms, output, text) from one event's accepted plans.
 #[cfg(test)]
@@ -65,9 +74,9 @@ fn accepted_texts(outcomes: Vec<Outcome>) -> Vec<(u64, String, String)> {
         .filter_map(|p| {
             let payload = match (p.action.output.as_str(), p.action.command) {
                 // Haptics only take governor-checked levels (never text, which could carry a level).
-                ("intiface", Command::Level { level, duration_ms }) => format!("{level}:{duration_ms}"),
-                ("intiface", Command::Stop) => "stop".into(),
-                ("intiface", _) => return None,
+                (o, Command::Level { level, duration_ms }) if haptic(o) => format!("{level}:{duration_ms}"),
+                (o, Command::Stop) if haptic(o) => "stop".into(),
+                (o, _) if haptic(o) => return None,
                 (o, Command::Text(t)) if OUTPUTS.contains(&o) => t.chars().take(200).collect(),
                 _ => return None,
             };
@@ -133,7 +142,7 @@ pub fn current() -> Vec<Chain> {
 
 /// Built-in limits per output (digital outputs: enabled, bounded rate).
 pub fn default_limits(output: &str) -> OutputLimits {
-    if output == "intiface" {
+    if haptic(output) {
         return OutputLimits::physical_default();
     }
     let max_per_minute = match output {
@@ -357,7 +366,7 @@ pub fn follow(target: &str, value: f32) {
         return;
     }
     // Haptics follow as 1 s levels (re-sent as the input moves); the governor checks level and rate.
-    let (command, text) = if output == "intiface" {
+    let (command, text) = if haptic(output) {
         (
             Command::Level {
                 level: value,
@@ -453,12 +462,13 @@ fn schedule(list: Vec<(u64, String, String)>, exec: Exec) {
 fn execute(output: String, text: String) {
     let Some(state) = STATE.get() else { return };
     match output.as_str() {
-        "intiface" => {
+        o if haptic(o) => {
             let url = crate::intiface::url();
+            let kind = crate::intiface::actuator(o).unwrap_or("Vibrate");
             let generation = STOP_GEN.load(Ordering::SeqCst);
             let result = match text.split_once(':').map(|(l, d)| (l.parse::<f32>(), d.parse::<u32>())) {
                 _ if url.is_empty() => Err("haptics are off".to_owned()),
-                Some((Ok(level), Ok(ms))) => crate::intiface::vibrate(&url, level, ms, &|| STOP_GEN.load(Ordering::SeqCst) != generation),
+                Some((Ok(level), Ok(ms))) => crate::intiface::actuate(&url, kind, level, ms, &|| STOP_GEN.load(Ordering::SeqCst) != generation),
                 _ => crate::intiface::stop_all(&url),
             };
             if let Err(e) = result {

@@ -11,7 +11,7 @@
 	let chains = [];
 	let steps = [];
 
-	const WHERE = { console: "show", "overlay.alert": "alert", "twitch.chat": "say in chat", "obs.scene": "OBS scene", "obs.text": "OBS text", "vrchat.chatbox": "VRChat chatbox", "vrchat.param": "VRChat parameter", intiface: "haptics (Intiface)" };
+	const WHERE = { console: "show", "overlay.alert": "alert", "twitch.chat": "say in chat", "obs.scene": "OBS scene", "obs.text": "OBS text", "vrchat.chatbox": "VRChat chatbox", "vrchat.param": "VRChat parameter", intiface: "haptics: vibrate", "intiface.rotate": "haptics: rotate", "intiface.oscillate": "haptics: oscillate", "intiface.linear": "haptics: linear", "var.set": "set variable", "var.add": "add to variable" };
 	const isVar = (s) => s.do && s.do.output === "var.add" && s.do.command.set;
 	const label = (s) =>
 		isVar(s) ? `add ${s.do.command.set.value} to ${s.do.command.set.name}` : s.do.command.text !== undefined ? `${WHERE[s.do.output] || s.do.output} “${s.do.command.text}”` : `${s.do.output} ${JSON.stringify(s.do.command).slice(0, 60)}`;
