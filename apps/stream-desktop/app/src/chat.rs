@@ -89,9 +89,59 @@ pub fn submit(settings: &Mutex<Settings>, secrets: &dyn Secrets, ev: &Event, kin
     }
 }
 
+/// `!skip` from a moderator or the stream owner (viewers can't skip).
+pub fn is_skip(ev: &Event) -> bool {
+    ev.kind == EventKind::Chat && ev.text.trim().eq_ignore_ascii_case("!skip") && ev.actor.as_ref().is_some_and(|a| a.role >= bys_core::event::Role::Moderator)
+}
+
+/// The request that is playing now (or being handed to the player), if any.
+pub fn current(active: &[bys_stream_api::Entry]) -> Option<&bys_stream_api::Entry> {
+    active
+        .iter()
+        .find(|e| e.state == "playing")
+        .or_else(|| active.iter().find(|e| e.state == "dispatching"))
+}
+
+/// Mark the current request skipped in BetterYTS Stream and move Pear Desktop to the next track.
+pub fn skip(settings: &Mutex<Settings>, secrets: &dyn Secrets) -> String {
+    let Ok(s) = settings.lock().map(|s| s.clone()) else {
+        return "settings unavailable".into();
+    };
+    let Some(code) = s.session_code.clone() else {
+        return "No BetterYTS Stream session is connected.".into();
+    };
+    let Some(cred) = secrets.get(Secret::SessionCredential).ok().flatten().and_then(|c| Credential::new(&c).ok()) else {
+        return "Session credential missing.".into();
+    };
+    let marked = Client::new(&s.api_origin, HttpTransport::default()).and_then(|c| {
+        let q = c.queue(&code, &cred)?;
+        match current(&q.active) {
+            Some(e) => c
+                .moderate(&code, &cred, bys_stream_api::Action::Skip, Some(&e.id), None, Some("!skip in chat"))
+                .map(|_| true),
+            None => Ok(false),
+        }
+    });
+    let player = s.pear.enabled
+        && secrets
+            .get(Secret::PearToken)
+            .ok()
+            .flatten()
+            .and_then(|t| bys_player::Pear::new(&s.pear.host, Some(t), bys_player::HttpTransport::default()).ok())
+            .is_some_and(|p| p.next().is_ok());
+    match (marked, player) {
+        (Ok(true), _) | (Ok(false), true) => "Skipped.".into(),
+        (Ok(false), false) => "Nothing is playing to skip.".into(),
+        (Err(e), _) => e.to_string(),
+    }
+}
+
 /// Route one event: a chat command → request; a trigger → `on_trigger(text)`. Returns the line to show.
 pub fn route(settings: &Mutex<Settings>, secrets: &dyn Secrets, ev: &Event) -> Option<String> {
     crate::automation::feed(ev);
+    if is_skip(ev) {
+        return Some(skip(settings, secrets));
+    }
     if ev.kind == EventKind::Chat {
         let (kind, input) = chat_command(&ev.text)?;
         return Some(submit(settings, secrets, ev, kind, input).chars().take(200).collect());
@@ -136,5 +186,34 @@ mod tests {
         let t = utc_now();
         assert_eq!(t.len(), 20);
         assert!(t.ends_with('Z') && t.as_bytes()[10] == b'T' && t.starts_with("20"));
+    }
+
+    #[test]
+    fn skip_is_for_moderators_and_the_owner() {
+        use bys_core::event::{Platform, RawEvent, Role};
+        let chat = |role, text| {
+            Event::new(
+                Platform::Twitch,
+                EventKind::Chat,
+                RawEvent {
+                    id: "m",
+                    actor: Some(("1", "x", role)),
+                    text,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        assert!(is_skip(&chat(Role::Moderator, " !SKIP ")));
+        assert!(is_skip(&chat(Role::Owner, "!skip")));
+        assert!(!is_skip(&chat(Role::Viewer, "!skip")), "viewers can't skip");
+        assert!(!is_skip(&chat(Role::Moderator, "!skip please")));
+        let entry = |id: &str, state: &str| -> bys_stream_api::Entry {
+            serde_json::from_value(serde_json::json!({ "id": id, "state": state, "message": "" })).unwrap()
+        };
+        let active = vec![entry("a", "queued"), entry("b", "dispatching"), entry("c", "playing")];
+        assert_eq!(current(&active).map(|e| e.id.as_str()), Some("c"));
+        assert_eq!(current(&active[..2]).map(|e| e.id.as_str()), Some("b"));
+        assert!(current(&active[..1]).is_none());
     }
 }

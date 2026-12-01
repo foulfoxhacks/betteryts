@@ -26,7 +26,8 @@ Phase 5 goal: BetterYTS Stream is easy to install and keep current on every plat
 ### PearConnect Desktop retirement
 - [x] **Retirement plan:** [pearconnect-retirement.md](pearconnect-retirement.md). It has the feature map, the gaps to close (chat `!skip`, social ticker, portrait overlays, guided first-run check), the steps for moving a user's settings, the timeline and draft notice text.
 - [x] **Settings import:** the console's "Moving from PearConnect? → Import" takes a pasted PearConnect `.env` (`app/src/import.rs`). It imports the Pear Desktop address and token (token to the keychain), the TikFinity address (loopback only) and the BetterYTS origin (https only), and reports every other key with the reason it was skipped (tested). PearConnect Desktop's OS-encrypted credentials can't be read, so those users re-enter them.
-- [ ] **Close the gaps:** chat `!skip` for allowlisted users, social ticker, portrait overlay layouts, guided first-run check.
+- [x] **Chat `!skip`:** a moderator or the owner (never viewers) types `!skip`. The request that's playing (or being handed to the player) is marked skipped in BetterYTS Stream with an audit reason, and Pear Desktop moves to the next track. Works from Twitch, YouTube and TikFinity chat (tested).
+- [ ] **Close the remaining gaps:** social ticker, portrait overlay layouts, guided first-run check.
 - [ ] **Retire:** a last PearConnect release that points to BetterYTS Stream. _Waiting on the owner's go._
 
 ### Carried from Phase 4 (waiting on the owner)

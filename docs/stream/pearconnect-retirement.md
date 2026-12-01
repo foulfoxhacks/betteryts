@@ -10,7 +10,7 @@ PearConnect (Node / Electron, `apps/pearconnect`) is being replaced by **BetterY
 | Pear Desktop playback, verified adds | Pear Desktop destination (`bys-player`) | ✅ |
 | Now playing / next track | Console, Discord presence, local overlay | ✅ |
 | Cooldowns, per-user limits, max length, blocklists | BetterYTS Stream session policy (server) | ✅ |
-| Allowlisted skipping | Moderation in the console | ✅ (skip by chat command not yet) |
+| Allowlisted skipping | Moderation in the console | ✅ (`!skip` for moderators and the owner) |
 | TikTok via TikFinity (Simple) | TikFinity source | ✅ |
 | TikTok via Streamer.bot (Advanced) | Streamer.bot source (`docs/stream/streamerbot.md`) | ✅ |
 | Twitch chat | Twitch device-flow sign-in, EventSub + chat, replies | ✅ |
@@ -22,7 +22,7 @@ PearConnect (Node / Electron, `apps/pearconnect`) is being replaced by **BetterY
 | Guided setup / test flow | Console rows with status per source | Partial |
 | — | Automations, OBS, VRChat, haptics, variables, audit log | New |
 
-**Gaps to close before retiring:** chat-command skip (`!skip` for allowlisted users), the social ticker, portrait overlay layouts and a guided first-run check. Each becomes a PHASE5 item when work on it starts.
+**Gaps to close before retiring:** the social ticker, portrait overlay layouts and a guided first-run check. Each becomes a PHASE5 item when work on it starts.
 
 ## Moving a user's settings
 
