@@ -159,6 +159,15 @@ pub struct TwitchSettings {
     pub user_id: String,
 }
 
+/// YouTube Live through the official Data API, with the streamer's own Google OAuth client.
+/// The client secret and tokens are in the keychain.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct YouTubeSettings {
+    pub enabled: bool,
+    pub client_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -170,6 +179,7 @@ pub struct Settings {
     pub pear: PearSettings,
     pub discord: DiscordSettings,
     pub twitch: TwitchSettings,
+    pub youtube: YouTubeSettings,
     pub tikfinity: TikFinitySettings,
     pub obs: ObsSettings,
     pub streamerbot: StreamerBotSettings,
@@ -191,6 +201,7 @@ impl Default for Settings {
             pear: PearSettings::default(),
             discord: DiscordSettings::default(),
             twitch: TwitchSettings::default(),
+            youtube: YouTubeSettings::default(),
             tikfinity: TikFinitySettings::default(),
             obs: ObsSettings::default(),
             streamerbot: StreamerBotSettings::default(),
@@ -262,6 +273,9 @@ pub enum Secret {
     OverlayToken,
     /// obs-websocket password.
     ObsPassword,
+    /// The streamer's Google OAuth client secret and YouTube refresh token.
+    YouTubeClientSecret,
+    YouTubeRefresh,
 }
 
 impl Secret {
@@ -275,6 +289,8 @@ impl Secret {
             Secret::TwitchRefresh => "twitch-refresh",
             Secret::OverlayToken => "local-overlay",
             Secret::ObsPassword => "obs-websocket",
+            Secret::YouTubeClientSecret => "youtube-client-secret",
+            Secret::YouTubeRefresh => "youtube-refresh",
         }
     }
 }

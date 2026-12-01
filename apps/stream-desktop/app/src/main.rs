@@ -17,6 +17,7 @@ mod streamerbot;
 mod tikfinity;
 mod twitch;
 mod vrchat;
+mod youtube;
 
 use bys_store::{Profile, Secret, Secrets, Settings};
 use bys_stream_api::{Action, Client, Credential, HttpTransport, Kinds, Manage, QueueState};
@@ -35,6 +36,7 @@ struct AppState {
     tikfinity: Arc<Mutex<tikfinity::TikFinityStatus>>,
     streamerbot: Arc<Mutex<streamerbot::SbStatus>>,
     api_token: Arc<Mutex<String>>,
+    youtube: Arc<youtube::Shared>,
 }
 
 type Res<T> = Result<T, String>;
@@ -283,6 +285,39 @@ fn twitch_disconnect(state: tauri::State<'_, AppState>) -> Res<()> {
     twitch::sign_out(&state.twitch)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct YouTubeCode {
+    user_code: String,
+    verification_url: String,
+}
+
+/// Start YouTube sign-in with the streamer's own Google OAuth client (secret goes to the keychain).
+#[tauri::command]
+async fn youtube_connect(state: tauri::State<'_, AppState>, client_id: String, client_secret: String) -> Res<YouTubeCode> {
+    let shared = state.youtube.clone();
+    let code = blocking(move || youtube::sign_in(shared, client_id, client_secret)).await?;
+    Ok(YouTubeCode {
+        user_code: code.user_code,
+        verification_url: code.verification_url,
+    })
+}
+
+#[tauri::command]
+fn youtube_status(state: tauri::State<'_, AppState>) -> Res<youtube::YouTubeStatus> {
+    state
+        .youtube
+        .status
+        .lock()
+        .map(|s| s.clone())
+        .map_err(|_| "YouTube status unavailable".to_owned())
+}
+
+#[tauri::command]
+fn youtube_disconnect(state: tauri::State<'_, AppState>) -> Res<()> {
+    youtube::sign_out(&state.youtube)
+}
+
 #[tauri::command]
 fn tikfinity_status(state: tauri::State<'_, AppState>) -> Res<tikfinity::TikFinityStatus> {
     state.tikfinity.lock().map(|s| s.clone()).map_err(|_| "TikFinity status unavailable".to_owned())
@@ -459,6 +494,14 @@ fn main() {
                 }
             });
             automation::init(presence.clone(), chains, Box::new(move |t: &str| twitch::reply(&chat_twitch, t)), obs)?;
+            let youtube = Arc::new(youtube::Shared {
+                settings: settings.clone(),
+                path: path.clone(),
+                secrets: secrets.clone(),
+                status: Arc::new(Mutex::new(youtube::YouTubeStatus::default())),
+                presence: presence.clone(),
+            });
+            youtube::spawn(youtube.clone());
             let sb_status = Arc::new(Mutex::new(streamerbot::SbStatus::default()));
             streamerbot::spawn(settings.clone(), secrets.clone(), sb_status.clone());
             let tikfinity_status = Arc::new(Mutex::new(tikfinity::TikFinityStatus::default()));
@@ -478,6 +521,7 @@ fn main() {
                 tikfinity: tikfinity_status,
                 streamerbot: sb_status,
                 api_token,
+                youtube,
             });
             Ok(())
         })
@@ -511,7 +555,10 @@ fn main() {
             set_obs_password,
             obs_test,
             set_local_api,
-            local_api_token
+            local_api_token,
+            youtube_connect,
+            youtube_status,
+            youtube_disconnect
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

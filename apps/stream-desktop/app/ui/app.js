@@ -54,6 +54,7 @@ function showProfile() {
 	$("t-sb").checked = !!settings.streamerbot?.enabled;
 	$("t-obs").checked = !!settings.obs?.enabled;
 	$("t-api").checked = !!settings.localApi;
+	if (settings.youtube?.clientId && !$("yt-id").value) $("yt-id").value = settings.youtube.clientId;
 	$("t-replies").checked = !!settings.twitch?.replies;
 }
 let profileTimer = null;
@@ -227,6 +228,41 @@ $("twitch-btn").addEventListener("click", () =>
 	}),
 );
 
+// ---- YouTube (official API, the streamer's own Google OAuth client) ----
+let ytState = "off";
+const YT_LABEL = { connected: "live chat", waiting_for_stream: "waiting for a live stream", connecting: "connecting…", quota: "quota used up for today", error: "problem" };
+async function refreshYouTube() {
+	try {
+		const t = await invoke("youtube_status");
+		ytState = t.state || "off";
+		const info = $("yt-info");
+		if (ytState === "waiting_for_approval" && t.userCode) {
+			$("yt-state").textContent = "YouTube: waiting for approval";
+			info.replaceChildren("Enter ", el("span", "code", t.userCode), " at google.com/device");
+		} else {
+			$("yt-state").textContent = `YouTube: ${YT_LABEL[ytState] || "off"}${t.title ? ` · ${t.title}` : ""}`;
+			info.textContent = (["error", "quota"].includes(ytState) ? t.error : t.lastEvent) || "";
+		}
+		const on = ytState !== "off" && ytState !== "error";
+		$("yt-btn").textContent = on ? "Disconnect" : "Connect YouTube";
+		$("yt-id").hidden = $("yt-secret").hidden = on;
+	} catch {
+		/* keep the last status */
+	}
+}
+$("yt-btn").addEventListener("click", () =>
+	run(async () => {
+		if (ytState !== "off" && ytState !== "error") {
+			await invoke("youtube_disconnect");
+		} else {
+			const code = await invoke("youtube_connect", { clientId: $("yt-id").value, clientSecret: $("yt-secret").value });
+			$("yt-secret").value = "";
+			toast(`Go to google.com/device and enter ${code.userCode}. Chat commands: !sr, !video, !shoutout.`);
+		}
+		await refreshYouTube();
+	}),
+);
+
 $("t-replies").addEventListener("change", (e) =>
 	run(async () => {
 		settings = await invoke("set_twitch_replies", { on: e.target.checked });
@@ -350,6 +386,7 @@ function startPolling() {
 	refresh();
 	refreshPlayer();
 	refreshTwitch();
+	refreshYouTube();
 	refreshTikTok();
 	refreshSb();
 	pollTimer = setInterval(() => {
@@ -357,6 +394,7 @@ function startPolling() {
 		refresh();
 		refreshPlayer();
 		refreshTwitch();
+	refreshYouTube();
 		refreshTikTok();
 		refreshSb();
 	}, 3000);

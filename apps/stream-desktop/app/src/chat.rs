@@ -43,6 +43,13 @@ pub fn describe(ev: &Event) -> Option<String> {
     let gift = ev.fields.get("gift").map(|g| g.to_string()).unwrap_or_else(|| "a gift".into());
     Some(match ev.kind {
         EventKind::Gift => format!("{who} sent {gift}"),
+        EventKind::Cheer if ev.platform == bys_core::event::Platform::YouTube => {
+            format!(
+                "{who} sent a Super Chat ({} {})",
+                ev.amount,
+                ev.fields.get("currency").map(|c| c.to_string()).unwrap_or_default()
+            )
+        }
         EventKind::Cheer => format!("{who} cheered {} bits", ev.amount),
         EventKind::Follow => format!("{who} followed"),
         EventKind::Share => format!("{who} shared the stream"),
@@ -108,6 +115,20 @@ mod tests {
         for none in ["!sr", "!sr   ", "hello !sr x", "!other x"] {
             assert_eq!(chat_command(none), None, "{none}");
         }
+    }
+
+    #[test]
+    fn youtube_super_chat_line() {
+        use bys_core::event::{Platform, RawEvent, Role, Value};
+        let raw = RawEvent {
+            id: "m",
+            actor: Some(("UC1", "Fan", Role::Viewer)),
+            amount: 5.0,
+            fields: vec![("currency", Value::Text("USD".into()))],
+            ..Default::default()
+        };
+        let ev = Event::new(Platform::YouTube, EventKind::Cheer, raw).unwrap();
+        assert_eq!(describe(&ev).unwrap(), "Fan sent a Super Chat (5 USD)");
     }
 
     #[test]

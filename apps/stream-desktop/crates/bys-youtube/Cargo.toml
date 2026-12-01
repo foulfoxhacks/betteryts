@@ -1,0 +1,22 @@
+[package]
+name = "bys-youtube"
+description = "YouTube Live source for BetterYTS Stream: official Data API v3 live chat, OAuth device flow, quota pacing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+bys-core = { path = "../bys-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# HTTPS (feature "net") via ureq on rustls: same version already used by bys-twitch.
+ureq = { version = "3", optional = true, default-features = false, features = ["rustls"] }
+
+[features]
+default = ["net"]
+net = ["dep:ureq"]
+
+[lints]
+workspace = true
