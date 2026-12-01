@@ -12,6 +12,7 @@ mod automation;
 mod chat;
 mod intiface;
 mod local_api;
+mod oscquery;
 mod overlay;
 mod playback;
 mod presence;
@@ -478,9 +479,12 @@ fn vrchat_avatar(state: tauri::State<'_, AppState>) -> Res<vrchat_in::AvatarStat
 }
 
 #[tauri::command]
-fn set_vrchat_input(state: tauri::State<'_, AppState>, enabled: bool) -> Res<Settings> {
+fn set_vrchat_input(state: tauri::State<'_, AppState>, enabled: bool, oscquery: Option<bool>) -> Res<Settings> {
     let mut s = lock(&state)?;
     s.vrchat_input = enabled;
+    if let Some(q) = oscquery {
+        s.vrchat_oscquery = q;
+    }
     save(&state, &s)?;
     Ok(s.clone())
 }
@@ -617,7 +621,9 @@ fn main() {
             vrchat_in::load_rules(&dir.join("inputs.json"));
             let avatar = Arc::new(Mutex::new(vrchat_in::AvatarState::default()));
             let vr_settings = settings.clone();
-            vrchat_in::spawn(avatar.clone(), move || vr_settings.lock().is_ok_and(|s| s.vrchat_input));
+            vrchat_in::spawn(avatar.clone(), move || {
+                vr_settings.lock().ok().filter(|s| s.vrchat_input).map(|s| s.vrchat_oscquery)
+            });
             let sb_status = Arc::new(Mutex::new(streamerbot::SbStatus::default()));
             streamerbot::spawn(settings.clone(), secrets.clone(), sb_status.clone());
             let tikfinity_status = Arc::new(Mutex::new(tikfinity::TikFinityStatus::default()));

@@ -234,6 +234,8 @@ pub struct Settings {
     pub local_api: bool,
     /// Listen for VRChat's OSC output (avatar changes, parameter values) on 127.0.0.1:9001.
     pub vrchat_input: bool,
+    /// Receive VRChat OSC through our own OSCQuery service instead of owning port 9001.
+    pub vrchat_oscquery: bool,
     pub haptics: HapticsSettings,
     /// Owner overrides of automation output limits, by output name.
     pub output_limits: std::collections::BTreeMap<String, OutputLimitSettings>,
@@ -259,6 +261,7 @@ impl Default for Settings {
             streamerbot: StreamerBotSettings::default(),
             local_api: false,
             vrchat_input: false,
+            vrchat_oscquery: false,
             haptics: HapticsSettings::default(),
             output_limits: Default::default(),
             accept_songs: true,

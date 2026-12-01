@@ -35,6 +35,8 @@ pub struct Param {
 pub struct AvatarState {
     pub listening: bool,
     pub error: Option<String>,
+    /// "OSCQuery as <name> on port <n>" while sharing with other OSC apps.
+    pub oscquery: Option<String>,
     pub avatar_id: String,
     pub avatar_name: String,
     pub parameters: Vec<Param>,
@@ -213,7 +215,28 @@ fn run_rules(values: &BTreeMap<String, f32>, changed: &str) {
 }
 
 /// Listen while `enabled()`; the socket is closed when it's turned off.
-pub fn spawn(state: Arc<Mutex<AvatarState>>, enabled: impl Fn() -> bool + Send + 'static) {
+/// OSC port of our OSCQuery service (kept for the app's lifetime once advertised).
+static OSCQUERY_PORT: Mutex<Option<u16>> = Mutex::new(None);
+
+/// Bind the OSC socket: port 9001, or (OSCQuery) our own advertised port.
+fn bind(oscquery: bool) -> Result<(UdpSocket, Option<String>), String> {
+    if !oscquery {
+        let sock = UdpSocket::bind(LISTEN).map_err(|e| format!("port 9001 is busy (another OSC app? try sharing via OSCQuery): {e}"))?;
+        return Ok((sock, None));
+    }
+    let mut port = OSCQUERY_PORT.lock().map_err(|_| "OSCQuery unavailable".to_owned())?;
+    let sock = UdpSocket::bind(("127.0.0.1", port.unwrap_or(0))).map_err(|e| e.to_string())?;
+    let osc_port = sock.local_addr().map_err(|e| e.to_string())?.port();
+    if port.is_none() {
+        let svc = crate::oscquery::start(osc_port)?;
+        *port = Some(osc_port);
+        eprintln!("BetterYTS Stream: OSCQuery service {} (HTTP {})", svc.name, svc.http_port);
+    }
+    Ok((sock, Some(format!("shared via OSCQuery on port {osc_port}"))))
+}
+
+/// `mode()`: `None` = off, `Some(false)` = port 9001, `Some(true)` = OSCQuery.
+pub fn spawn(state: Arc<Mutex<AvatarState>>, mode: impl Fn() -> Option<bool> + Send + 'static) {
     let shared = state.clone();
     let set = move |f: &dyn Fn(&mut AvatarState)| {
         if let Ok(mut s) = shared.lock() {
@@ -222,23 +245,23 @@ pub fn spawn(state: Arc<Mutex<AvatarState>>, enabled: impl Fn() -> bool + Send +
     };
     let started = std::thread::Builder::new().name("bys-vrchat-in".into()).spawn(move || {
         loop {
-            if !enabled() {
-                set(&|s| s.listening = false);
+            let Some(oscquery) = mode() else {
+                set(&|s| (s.listening, s.oscquery) = (false, None));
                 std::thread::sleep(Duration::from_secs(2));
                 continue;
-            }
-            let sock = match UdpSocket::bind(LISTEN).and_then(|s| s.set_read_timeout(Some(Duration::from_secs(1))).map(|()| s)) {
-                Ok(s) => s,
-                Err(e) => {
-                    let msg = format!("port 9001 is busy (another OSC app?): {e}");
-                    set(&|s| (s.listening, s.error) = (false, Some(msg.clone())));
-                    std::thread::sleep(Duration::from_secs(10));
-                    continue;
-                }
             };
-            set(&|s| (s.listening, s.error) = (true, None));
+            let (sock, how) =
+                match bind(oscquery).and_then(|(s, how)| s.set_read_timeout(Some(Duration::from_secs(1))).map(|()| (s, how)).map_err(|e| e.to_string())) {
+                    Ok(s) => s,
+                    Err(msg) => {
+                        set(&|s| (s.listening, s.error) = (false, Some(msg.clone())));
+                        std::thread::sleep(Duration::from_secs(10));
+                        continue;
+                    }
+                };
+            set(&|s| (s.listening, s.error, s.oscquery) = (true, None, how.clone()));
             let mut buf = [0u8; 4096];
-            while enabled() {
+            while mode() == Some(oscquery) {
                 if let Ok((n, from)) = sock.recv_from(&mut buf)
                     && from.ip().is_loopback()
                 {

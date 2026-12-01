@@ -55,6 +55,7 @@ function showProfile() {
 	$("t-obs").checked = !!settings.obs?.enabled;
 	$("t-api").checked = !!settings.localApi;
 	$("t-vr").checked = !!settings.vrchatInput;
+	$("t-vrq").checked = !!settings.vrchatOscquery;
 	if (settings.youtube?.clientId && !$("yt-id").value) $("yt-id").value = settings.youtube.clientId;
 	$("t-replies").checked = !!settings.twitch?.replies;
 }
@@ -314,7 +315,8 @@ async function refreshVr() {
 		const a = await invoke("vrchat_avatar");
 		$("vr-state").textContent = a.listening ? `VRChat input: ${a.avatarName || (a.avatarId ? "avatar" : "listening")}` : "VRChat input: off";
 		const writable = a.parameters.filter((p) => p.writable).length;
-		$("vr-info").textContent = a.error || (a.avatarId ? `${a.parameters.length} parameters, ${writable} settable` : a.listening ? "Change avatar in VRChat to load its parameters" : "");
+		const detail = a.avatarId ? `${a.parameters.length} parameters, ${writable} settable` : a.listening ? "Change avatar in VRChat to load its parameters" : "";
+		$("vr-info").textContent = a.error || [a.oscquery, detail].filter(Boolean).join(" · ");
 	} catch {
 		/* keep the last status */
 	}
@@ -322,6 +324,12 @@ async function refreshVr() {
 $("t-vr").addEventListener("change", (e) =>
 	run(async () => {
 		settings = await invoke("set_vrchat_input", { enabled: e.target.checked });
+		refreshVr();
+	}),
+);
+$("t-vrq").addEventListener("change", (e) =>
+	run(async () => {
+		settings = await invoke("set_vrchat_input", { enabled: $("t-vr").checked, oscquery: e.target.checked });
 		refreshVr();
 	}),
 );
