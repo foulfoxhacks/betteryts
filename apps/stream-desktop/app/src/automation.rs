@@ -8,6 +8,8 @@ use bys_core::event::Event;
 use bys_core::governor::{Governor, OutputLimits};
 use bys_core::{Engine, Outcome};
 use bys_discord::PresenceInput;
+use bys_store::OutputLimitSettings;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -117,57 +119,83 @@ pub fn current() -> Vec<Chain> {
     STATE.get().and_then(|s| s.engine.lock().ok().map(|e| e.chains().to_vec())).unwrap_or_default()
 }
 
-pub fn init(presence: Arc<Mutex<PresenceInput>>, chains: Vec<Chain>, chat: Sink, obs: Box<dyn Fn(bys_obs::ObsAction) + Send + Sync>) -> Result<(), String> {
-    let mut governor = Governor::new();
-    governor.configure(
-        "console",
-        OutputLimits {
-            max_per_minute: 30,
-            ..OutputLimits::digital_default()
-        },
-    );
-    governor.configure(
-        "twitch.chat",
-        OutputLimits {
-            max_per_minute: 20,
-            ..OutputLimits::digital_default()
-        },
-    );
-    governor.configure(
-        "overlay.alert",
-        OutputLimits {
-            max_per_minute: 60,
-            ..OutputLimits::digital_default()
-        },
-    );
-    governor.configure(
-        "obs.scene",
-        OutputLimits {
-            max_per_minute: 10,
-            ..OutputLimits::digital_default()
-        },
-    );
-    governor.configure(
-        "obs.text",
-        OutputLimits {
-            max_per_minute: 30,
-            ..OutputLimits::digital_default()
-        },
-    );
-    governor.configure(
-        "vrchat.chatbox",
-        OutputLimits {
-            max_per_minute: 20,
-            ..OutputLimits::digital_default()
-        },
-    );
-    governor.configure(
-        "vrchat.param",
-        OutputLimits {
-            max_per_minute: 60,
-            ..OutputLimits::digital_default()
-        },
-    );
+/// Built-in limits per output (digital outputs: enabled, bounded rate).
+pub fn default_limits(output: &str) -> OutputLimits {
+    let max_per_minute = match output {
+        "obs.scene" => 10,
+        "twitch.chat" | "vrchat.chatbox" => 20,
+        "obs.text" | "console" => 30,
+        _ => 60,
+    };
+    OutputLimits {
+        max_per_minute,
+        ..OutputLimits::digital_default()
+    }
+}
+
+/// The owner's settings on top of an output's built-in limits, bounded to sane ranges. The device
+/// class (physical / electrical) always comes from the built-in limits.
+pub fn apply(base: OutputLimits, o: &OutputLimitSettings) -> OutputLimits {
+    OutputLimits {
+        enabled: o.enabled,
+        audience_may_trigger: o.audience_may_trigger,
+        max_per_minute: o.max_per_minute.min(600),
+        min_spacing_ms: o.min_spacing_ms.min(600_000),
+        max_level: if o.max_level.is_finite() { o.max_level.clamp(0.0, 1.0) } else { 0.0 },
+        max_duration_ms: o.max_duration_ms.min(600_000),
+        clamp: o.clamp,
+        ..base
+    }
+}
+
+/// Current limits for every output, as the console shows them.
+pub fn limits_view(overrides: &BTreeMap<String, OutputLimitSettings>) -> Vec<(String, OutputLimitSettings)> {
+    OUTPUTS
+        .iter()
+        .map(|o| {
+            let l = overrides.get(*o).map_or_else(|| default_limits(o), |s| apply(default_limits(o), s));
+            let view = OutputLimitSettings {
+                enabled: l.enabled,
+                audience_may_trigger: l.audience_may_trigger,
+                max_per_minute: l.max_per_minute,
+                min_spacing_ms: l.min_spacing_ms,
+                max_level: l.max_level,
+                max_duration_ms: l.max_duration_ms,
+                clamp: l.clamp,
+            };
+            ((*o).to_owned(), view)
+        })
+        .collect()
+}
+
+fn configure_all(g: &mut Governor, overrides: &BTreeMap<String, OutputLimitSettings>) {
+    for o in OUTPUTS {
+        let base = default_limits(o);
+        g.configure(o, overrides.get(o).map_or(base.clone(), |s| apply(base, s)));
+    }
+}
+
+fn governor(overrides: &BTreeMap<String, OutputLimitSettings>) -> Governor {
+    let mut g = Governor::new();
+    configure_all(&mut g, overrides);
+    g
+}
+
+/// Owner changed limits in the console: reconfigure the live governor (rate history is kept).
+pub fn set_limits(overrides: &BTreeMap<String, OutputLimitSettings>) {
+    if let Some(Ok(mut e)) = STATE.get().map(|s| s.engine.lock()) {
+        configure_all(&mut e.governor, overrides);
+    }
+}
+
+pub fn init(
+    presence: Arc<Mutex<PresenceInput>>,
+    chains: Vec<Chain>,
+    limits: &BTreeMap<String, OutputLimitSettings>,
+    chat: Sink,
+    obs: Box<dyn Fn(bys_obs::ObsAction) + Send + Sync>,
+) -> Result<(), String> {
+    let governor = governor(limits);
     let mut engine = Engine::new(governor);
     engine.set_chains(chains)?;
     let _ = STATE.set(State {
@@ -442,5 +470,26 @@ mod tests {
         emergency_stop();
         std::thread::sleep(Duration::from_millis(400));
         assert_eq!(*ran.lock().unwrap(), vec!["now".to_owned()], "the delayed action was dropped");
+    }
+
+    #[test]
+    fn owner_limits_apply_within_bounds() {
+        let mut o = BTreeMap::new();
+        o.insert(
+            "obs.scene".to_owned(),
+            OutputLimitSettings {
+                enabled: false,
+                max_per_minute: 100_000,
+                max_level: f32::NAN,
+                ..Default::default()
+            },
+        );
+        let g = governor(&o);
+        let scene = g.limits("obs.scene").unwrap();
+        assert_eq!((scene.enabled, scene.max_per_minute, scene.max_level), (false, 600, 0.0), "bounded");
+        assert_eq!(g.limits("console").unwrap().max_per_minute, 30, "others keep their defaults");
+        let view = limits_view(&o);
+        assert_eq!(view.len(), OUTPUTS.len());
+        assert!(!view.iter().find(|(n, _)| n == "obs.scene").unwrap().1.enabled);
     }
 }

@@ -99,6 +99,33 @@
 			await save();
 		});
 
+	// Safety limits per output (owner only; saved in settings and applied to the governor at once).
+	const field = (text, input) => {
+		const l = el("label", null, `${text} `);
+		l.append(input);
+		return l;
+	};
+	async function loadLimits() {
+		const rows = await invoke("output_limits");
+		$("limits").replaceChildren(
+			...rows.map(({ output, limits }) => {
+				const on = Object.assign(el("input"), { type: "checkbox", checked: limits.enabled });
+				const viewers = Object.assign(el("input"), { type: "checkbox", checked: limits.audienceMayTrigger });
+				const rate = Object.assign(el("input"), { type: "number", min: 0, max: 600, value: limits.maxPerMinute });
+				const push = () =>
+					run(async () => {
+						const maxPerMinute = Math.max(0, Math.min(600, Math.floor(Number(rate.value)) || 0));
+						await invoke("set_output_limits", { output, limits: { ...limits, enabled: on.checked, audienceMayTrigger: viewers.checked, maxPerMinute } });
+						toast(`Limits saved for ${WHERE[output] || output}.`);
+					});
+				for (const i of [on, viewers, rate]) i.addEventListener("change", push);
+				const row = el("div", "player");
+				row.append(el("b", null, WHERE[output] || output), field("on", on), field("viewers may trigger", viewers), field("per minute", rate));
+				return row;
+			}),
+		);
+	}
+
 	// Navigation between Get Live and Automations.
 	for (const a of document.querySelectorAll("[data-view]")) {
 		a.onclick = (e) => {
@@ -108,7 +135,10 @@
 			$("automations").hidden = !auto;
 			$("live-view").hidden = auto;
 			document.querySelector(".top h1").textContent = auto ? "Automations" : "Get Live";
-			if (auto) run(load);
+			if (auto) run(async () => {
+				await load();
+				await loadLimits();
+			});
 		};
 	}
 	renderSteps();

@@ -439,6 +439,35 @@ fn emergency_stop(on: Option<bool>) -> bool {
     automation::is_stopped()
 }
 
+#[derive(Serialize)]
+struct OutputLimitsRow {
+    output: String,
+    limits: bys_store::OutputLimitSettings,
+}
+
+/// Safety limits for every automation output (built-in defaults plus the owner's changes).
+#[tauri::command]
+fn output_limits(state: tauri::State<'_, AppState>) -> Res<Vec<OutputLimitsRow>> {
+    let s = lock(&state)?;
+    Ok(automation::limits_view(&s.output_limits)
+        .into_iter()
+        .map(|(output, limits)| OutputLimitsRow { output, limits })
+        .collect())
+}
+
+/// Owner-only: change one output's limits; applies immediately and is saved.
+#[tauri::command]
+fn set_output_limits(state: tauri::State<'_, AppState>, output: String, limits: bys_store::OutputLimitSettings) -> Res<()> {
+    if !automation::OUTPUTS.contains(&output.as_str()) {
+        return Err("unknown output".into());
+    }
+    let mut s = lock(&state)?;
+    s.output_limits.insert(output, limits);
+    save(&state, &s)?;
+    automation::set_limits(&s.output_limits);
+    Ok(())
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .setup(|app| {
@@ -506,7 +535,8 @@ fn main() {
                     eprintln!("BetterYTS Stream: OBS: {e}");
                 }
             });
-            automation::init(presence.clone(), chains, Box::new(move |t: &str| twitch::reply(&chat_twitch, t)), obs)?;
+            let limits = settings.lock().map(|s| s.output_limits.clone()).unwrap_or_default();
+            automation::init(presence.clone(), chains, &limits, Box::new(move |t: &str| twitch::reply(&chat_twitch, t)), obs)?;
             let youtube = Arc::new(youtube::Shared {
                 settings: settings.clone(),
                 path: path.clone(),
@@ -591,7 +621,9 @@ fn main() {
             youtube_connect,
             youtube_status,
             youtube_disconnect,
-            emergency_stop
+            emergency_stop,
+            output_limits,
+            set_output_limits
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

@@ -168,6 +168,35 @@ pub struct YouTubeSettings {
     pub client_id: String,
 }
 
+/// Owner-set safety limits for one automation output (blueprint §8). Only the console changes
+/// these; chains, the local API and viewers can't.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OutputLimitSettings {
+    pub enabled: bool,
+    pub audience_may_trigger: bool,
+    pub max_per_minute: u32,
+    pub min_spacing_ms: u32,
+    pub max_level: f32,
+    pub max_duration_ms: u32,
+    /// Reduce over-limit levels/durations instead of refusing the plan.
+    pub clamp: bool,
+}
+
+impl Default for OutputLimitSettings {
+    fn default() -> Self {
+        OutputLimitSettings {
+            enabled: true,
+            audience_may_trigger: true,
+            max_per_minute: 30,
+            min_spacing_ms: 0,
+            max_level: 1.0,
+            max_duration_ms: 60_000,
+            clamp: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -185,6 +214,8 @@ pub struct Settings {
     pub streamerbot: StreamerBotSettings,
     /// Local API for scripts and tools on this computer (loopback, bearer token; off by default).
     pub local_api: bool,
+    /// Owner overrides of automation output limits, by output name.
+    pub output_limits: std::collections::BTreeMap<String, OutputLimitSettings>,
     /// Which request types the Get Live toggles accept.
     pub accept_songs: bool,
     pub accept_videos: bool,
@@ -206,6 +237,7 @@ impl Default for Settings {
             obs: ObsSettings::default(),
             streamerbot: StreamerBotSettings::default(),
             local_api: false,
+            output_limits: Default::default(),
             accept_songs: true,
             accept_videos: false,
             accept_shoutouts: false,
