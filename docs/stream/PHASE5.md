@@ -36,4 +36,4 @@ Phase 5 goal: BetterYTS Stream is easy to install and keep current on every plat
 
 ### Release
 - [x] **Release 0.4.0 draft verified** (2026-12-01): the `.msi`, setup `.exe` and `.deb` match their `.sha256` files (`sha256sum -c` now works directly). Still a draft; the owner publishes.
-- [ ] **Release 0.5.1:** version 0.5.1 (the `stream-desktop-v0.5.0` build failed in the Flatpak step before any release was made: missing `eu-strip`, end-of-life GNOME 48 runtime; fixed in the workflow, so the release is 0.5.1); tag `stream-desktop-v0.5.1` builds the **draft** (.msi, .exe, .deb, .rpm, .AppImage, Flatpak manifest); verify every checksum; publish when the owner says so.
+- [ ] **Release 0.5.2:** version 0.5.2 (the 0.5.0 and 0.5.1 builds failed in the Flatpak step before any release was made: missing `eu-strip`, the end-of-life GNOME 48 runtime, then Ubuntu 22.04's old flatpak-builder; the workflow now uses GNOME 50 and Flathub's `org.flatpak.Builder`); tag `stream-desktop-v0.5.2` builds the **draft** (.msi, .exe, .deb, .rpm, .AppImage, Flatpak manifest); verify every checksum; publish when the owner says so.
