@@ -7,6 +7,7 @@
 //! - Network calls run on a blocking worker thread, never on the UI thread.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audit;
 mod automation;
 mod chat;
 mod local_api;
@@ -455,6 +456,7 @@ fn main() {
             playback::spawn(settings.clone(), secrets.clone(), player.clone(), presence.clone());
             presence::spawn(settings.clone(), presence.clone());
             // Automation engine (chains come from the Phase 3 editor; none yet).
+            audit::init(&dir);
             // Saved chains; a damaged file is reported and nothing runs (the file is left as is).
             let chains = automation::load(&dir.join("chains.json")).unwrap_or_else(|e| {
                 eprintln!("BetterYTS Stream: {e}");

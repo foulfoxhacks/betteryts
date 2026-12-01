@@ -44,6 +44,7 @@ pub const OUTPUTS: [&str; 7] = [
 ];
 
 /// Text actions (delay ms, output, text) from one event's accepted plans.
+#[cfg(test)]
 pub fn texts(engine: &mut Engine, ev: &Event, now: u64) -> Vec<(u64, String, String)> {
     let mut rng = XorShift::new(now ^ 0x5bd1_e995);
     accepted_texts(engine.handle(ev, now, &mut rng))
@@ -181,8 +182,11 @@ pub fn init(presence: Arc<Mutex<PresenceInput>>, chains: Vec<Chain>, chat: Sink,
 /// Feed one source event; each text goes to its output at its planned time.
 pub fn feed(ev: &Event) {
     let Some(state) = STATE.get() else { return };
-    if let Ok(list) = state.engine.lock().map(|mut e| texts(&mut e, ev, now_ms())) {
-        dispatch(list);
+    let now = now_ms();
+    let mut rng = XorShift::new(now ^ 0x5bd1_e995);
+    if let Ok(outcomes) = state.engine.lock().map(|mut e| e.handle(ev, now, &mut rng)) {
+        crate::audit::outcomes(now, ev, &outcomes);
+        dispatch(accepted_texts(outcomes));
     }
 }
 
@@ -205,7 +209,9 @@ pub fn run_chain(id: &str, ev: &Event) -> &'static str {
         Some(Outcome::PlanFailed { .. }) => "plan_failed",
         None => "no_match",
     };
-    dispatch(accepted_texts(outcome.into_iter().collect()));
+    let outcomes: Vec<Outcome> = outcome.into_iter().collect();
+    crate::audit::outcomes(now, ev, &outcomes);
+    dispatch(accepted_texts(outcomes));
     status
 }
 
@@ -216,6 +222,7 @@ static STOP_GEN: AtomicU64 = AtomicU64::new(0);
 /// waiting on a delay is dropped.
 pub fn emergency_stop() {
     STOP_GEN.fetch_add(1, Ordering::SeqCst);
+    crate::audit::owner(now_ms(), "emergency_stop");
     if let Some(Ok(mut e)) = STATE.get().map(|s| s.engine.lock()) {
         e.governor.emergency_stop();
     }
@@ -223,6 +230,7 @@ pub fn emergency_stop() {
 
 /// Manual re-arm after an emergency stop (owner only, from the console).
 pub fn rearm() {
+    crate::audit::owner(now_ms(), "rearm");
     if let Some(Ok(mut e)) = STATE.get().map(|s| s.engine.lock()) {
         e.governor.rearm();
     }

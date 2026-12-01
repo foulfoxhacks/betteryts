@@ -13,7 +13,7 @@ Phase 4 goal: opt-in hardware and live VRChat input, with every safety rule in �
 
 ### Safety first
 - [x] **Emergency stop in the app:** console button, tray menu item, and `POST /v1/stop` on the local API (bind it to a Stream Deck button or a hotkey tool; a built-in global hotkey needs `tauri-plugin-global-shortcut`, a new crate, and is left out for now). The stop calls `Governor::emergency_stop` and bumps a stop generation, so actions still waiting on a delay are dropped (`automation::schedule`, tested). Re-arming is only possible from the console.
-- [ ] **Audit log** (blueprint §7): an append-only JSONL file next to `chains.json`. Each line records the trigger source, chain, plan summary and governor decision, with chat text redacted. Rotate it by size.
+- [x] **Audit log** (blueprint §7): `app/src/audit.rs`, append-only `audit.jsonl` next to `chains.json`. One line per chain outcome: time, platform, event kind and ID, chain, decision, governor reason, planned outputs. Emergency stops and re-arms are logged too. Chat text, names and user IDs are never written. It rotates at 1 MB to `audit.1.jsonl`, keeping one old copy.
 - [ ] **Owner settings for limits:** per-output caps (intensity, duration, spacing, rate) and reject-vs-clamp in Settings, saved, and never raisable by chains, the API or viewers.
 
 ### VRChat
