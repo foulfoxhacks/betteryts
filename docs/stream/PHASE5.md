@@ -17,7 +17,7 @@ Phase 5 goal: BetterYTS Stream is easy to install and keep current on every plat
 
 ### Packages
 - [x] **AppImage and .rpm** from the release workflow: the Linux job bundles `deb,rpm,appimage` (Tauri bundler, no new crates; `APPIMAGE_EXTRACT_AND_RUN=1`, so the runner needs no FUSE). They're collected into the same draft release, with `.sha256` files. _First real run is the next tag (0.5.0)._
-- [ ] **Flatpak:** a manifest in the repo; publishing it to Flathub is up to the owner.
+- [x] **Flatpak:** the template `apps/stream-desktop/flatpak/dev.foulfoxhacks.betteryts.stream.yml.in` (GNOME 48 runtime) repackages the release `.deb`. Permissions: network, Wayland/X11, DRI, the Secret Service keychain and the Discord IPC socket. `tools/flatpak-manifest.py` (self-tested) fills in the version and the `.deb`'s SHA-256. The release workflow test-builds it with `flatpak-builder` from that build's `.deb`, then attaches `dev.foulfoxhacks.betteryts.stream.flatpak.yml` (+ `.sha256`) to the draft. _Publishing to Flathub is up to the owner._
 - [ ] **macOS** (.dmg): _waiting on the owner_ (Apple Developer ID for signing and notarization).
 
 ### Signing

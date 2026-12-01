@@ -1,0 +1,54 @@
+# Flatpak manifest template for BetterYTS Stream. It repackages the release .deb (built and
+# checksummed by the release workflow). Rendered by tools/flatpak-manifest.py; @…@ fields are
+# filled in there.
+app-id: dev.foulfoxhacks.betteryts.stream
+runtime: org.gnome.Platform
+runtime-version: '48'
+sdk: org.gnome.Sdk
+command: betteryts-stream
+finish-args:
+  - --share=ipc
+  - --share=network # BetterYTS API, Twitch, YouTube; also loopback to Pear Desktop, TikFinity, OBS, Intiface
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets # OS keychain (Secret Service)
+  - --filesystem=xdg-run/discord-ipc-0 # Discord Rich Presence
+modules:
+  - name: betteryts-stream
+    buildsystem: simple
+    sources:
+      - @SOURCE@
+        dest-filename: betteryts-stream.deb
+        sha256: @SHA256@
+        only-arches: [x86_64]
+      - type: inline
+        dest-filename: dev.foulfoxhacks.betteryts.stream.metainfo.xml
+        contents: |
+          <?xml version="1.0" encoding="UTF-8"?>
+          <component type="desktop-application">
+            <id>dev.foulfoxhacks.betteryts.stream</id>
+            <name>BetterYTS Stream</name>
+            <summary>Live song requests, queue and automation for streamers</summary>
+            <metadata_license>CC0-1.0</metadata_license>
+            <project_license>MIT</project_license>
+            <url type="homepage">https://yts.foulfoxhacks.dev/stream</url>
+            <url type="vcs-browser">https://github.com/foulfoxhacks/betteryts</url>
+            <description>
+              <p>Take song, video and shoutout requests from Twitch, YouTube, TikTok (through TikFinity) and more, play them in Pear Desktop, and automate OBS scenes, overlays and VRChat with a safety governor.</p>
+            </description>
+            <launchable type="desktop-id">dev.foulfoxhacks.betteryts.stream.desktop</launchable>
+            <content_rating type="oars-1.1"/>
+            <releases>
+              <release version="@VERSION@"/>
+            </releases>
+          </component>
+    build-commands:
+      - ar x betteryts-stream.deb
+      - tar -xf data.tar.*
+      - install -Dm755 usr/bin/betteryts-stream /app/bin/betteryts-stream
+      - cp -r usr/lib/. /app/lib/
+      - for s in 32x32 128x128 512x512; do install -Dm644 usr/share/icons/hicolor/$s/apps/betteryts-stream.png /app/share/icons/hicolor/$s/apps/dev.foulfoxhacks.betteryts.stream.png; done
+      - sed 's/^Icon=.*/Icon=dev.foulfoxhacks.betteryts.stream/' "usr/share/applications/BetterYTS Stream.desktop" > app.desktop
+      - install -Dm644 app.desktop /app/share/applications/dev.foulfoxhacks.betteryts.stream.desktop
+      - install -Dm644 dev.foulfoxhacks.betteryts.stream.metainfo.xml /app/share/metainfo/dev.foulfoxhacks.betteryts.stream.metainfo.xml

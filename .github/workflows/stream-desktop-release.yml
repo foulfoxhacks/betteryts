@@ -67,6 +67,20 @@ jobs:
           cd out
           for f in *\ *; do if [ -e "$f" ]; then mv "$f" "${f// /.}"; fi; done
           for f in *; do sha256sum "$f" > "$f.sha256"; done && ls -l
+      - name: Flatpak manifest (test build from this .deb, then the release manifest)
+        if: runner.os == 'Linux'
+        run: |
+          python3 -I ../../tools/flatpak-manifest.py --self-test
+          deb=$(ls out/*.deb | head -n1)
+          sha=$(sha256sum "$deb" | cut -d' ' -f1)
+          mkdir -p fp && cp "$deb" fp/app.deb
+          python3 -I ../../tools/flatpak-manifest.py "$VERSION" "$sha" --local app.deb > fp/test.yml
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse fp/build fp/test.yml
+          m=dev.foulfoxhacks.betteryts.stream.flatpak.yml
+          python3 -I ../../tools/flatpak-manifest.py "$VERSION" "$sha" > "out/$m"
+          (cd out && sha256sum "$m" > "$m.sha256")
       - uses: actions/upload-artifact@v4
         with:
           name: installers-${{ matrix.os }}
@@ -94,4 +108,4 @@ jobs:
           ls -l dist
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --prerelease \
             --title "BetterYTS Stream Desktop ${TAG#stream-desktop-v}" \
-            --notes "BetterYTS Stream Desktop ${TAG#stream-desktop-v} (preview). Windows: .msi or setup .exe. Linux: .deb, .rpm or .AppImage. Unsigned preview builds: verify each download with its .sha256 file. Details: https://yts.foulfoxhacks.dev/stream"
+            --notes "BetterYTS Stream Desktop ${TAG#stream-desktop-v} (preview). Windows: .msi or setup .exe. Linux: .deb, .rpm or .AppImage (Flatpak manifest included). Unsigned preview builds: verify each download with its .sha256 file. Details: https://yts.foulfoxhacks.dev/stream"
