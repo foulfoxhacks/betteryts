@@ -49,7 +49,7 @@
   "dependencies": {
     "@foulfoxhacks/ametherian-core": "https://github.com/foulfoxhacks/Ametherian-NodeJS/releases/download/v0.1.0-build.8/foulfoxhacks-ametherian-core-0.1.0.tgz",
     "@foulfoxhacks/ametherian-schema": "https://github.com/foulfoxhacks/Ametherian-NodeJS/releases/download/v0.1.0-build.8/foulfoxhacks-ametherian-schema-0.1.0.tgz",
-    "ws": "^8.21.3"
+    "ws": "^8.23.1"
   },
   "private": true,
   "devDependencies": {
