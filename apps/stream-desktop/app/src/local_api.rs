@@ -8,6 +8,8 @@
 //! - `POST /v1/chains/{id}/run` with an optional JSON context `{"text", "amount", "fields"}`. The run
 //!   is an owner event (platform `local`, kind `external`) that goes through the chain's trigger,
 //!   cooldowns and the safety governor, plus a limit of 30 API runs per minute.
+//! - `GET /v1/events`: Server-Sent Events, read-only. The same redacted lines as the audit log
+//!   (chain outcomes, emergency stop / re-arm), at most 4 listeners, a ping every 15 s.
 //! - `POST /v1/stop`: emergency stop (for a Stream Deck button or hotkey tool). Re-arming is only
 //!   possible in the console.
 
@@ -18,6 +20,7 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -51,6 +54,59 @@ fn err(code: u16, msg: &str) -> (u16, String) {
     (code, json!({ "error": msg }).to_string())
 }
 
+/// Host, Origin and bearer token checks shared by every route.
+pub fn authorize(req: &Req, token: &str) -> Result<(), (u16, String)> {
+    if ![format!("127.0.0.1:{PORT}"), format!("localhost:{PORT}")].contains(&req.host) {
+        return Err(err(421, "wrong host"));
+    }
+    if req.origin {
+        return Err(err(403, "browsers can't use the local API"));
+    }
+    if token.is_empty() || !req.auth.strip_prefix("Bearer ").is_some_and(|t| same(t.trim(), token)) {
+        return Err(err(401, "bearer token required"));
+    }
+    Ok(())
+}
+
+const MAX_LISTENERS: usize = 4;
+static LISTENERS: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
+
+/// A new event listener, or `None` when 4 are already connected.
+pub fn subscribe() -> Option<Receiver<String>> {
+    let mut l = LISTENERS.lock().ok()?;
+    if l.len() >= MAX_LISTENERS {
+        return None;
+    }
+    let (tx, rx) = sync_channel(64);
+    l.push(tx);
+    Some(rx)
+}
+
+/// Send lines to every listener; slow listeners miss lines, closed ones are dropped.
+pub fn publish(lines: &[String]) {
+    if let Ok(mut l) = LISTENERS.lock() {
+        l.retain(|tx| {
+            lines
+                .iter()
+                .all(|line| !matches!(tx.try_send(line.clone()), Err(TrySendError::Disconnected(_))))
+        });
+    }
+}
+
+fn stream_events(mut out: TcpStream, rx: Receiver<String>, enabled: &(dyn Fn() -> bool + Sync)) -> std::io::Result<()> {
+    out.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+    )?;
+    while enabled() {
+        match rx.recv_timeout(Duration::from_secs(15)) {
+            Ok(line) => write!(out, "data: {line}\n\n")?,
+            Err(RecvTimeoutError::Timeout) => out.write_all(b": ping\n\n")?,
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    Ok(())
+}
+
 /// Status and JSON body for one request (pure apart from `run`, so it is testable without sockets).
 /// `runs` holds the times of recent API runs for the rate limit.
 pub fn respond(
@@ -62,14 +118,8 @@ pub fn respond(
     run: impl FnOnce(&str, &Event) -> &'static str,
     stop: impl FnOnce(),
 ) -> (u16, String) {
-    if ![format!("127.0.0.1:{PORT}"), format!("localhost:{PORT}")].contains(&req.host) {
-        return err(421, "wrong host");
-    }
-    if req.origin {
-        return err(403, "browsers can't use the local API");
-    }
-    if token.is_empty() || !req.auth.strip_prefix("Bearer ").is_some_and(|t| same(t.trim(), token)) {
-        return err(401, "bearer token required");
+    if let Err(e) = authorize(req, token) {
+        return e;
     }
     let hook = |c: &&Chain| c.trigger.kinds.contains(&EventKind::External);
     match (req.method.as_str(), req.path.as_str()) {
@@ -176,13 +226,24 @@ fn read(stream: &TcpStream) -> Result<Req, u16> {
     Ok(req)
 }
 
-fn handle(stream: TcpStream, token: &Mutex<String>, enabled: &dyn Fn() -> bool, runs: &mut Vec<u64>) -> std::io::Result<()> {
+type Enabled = Arc<dyn Fn() -> bool + Send + Sync>;
+
+fn handle(stream: TcpStream, token: &Mutex<String>, enabled: &Enabled, runs: &mut Vec<u64>) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let token = token.lock().map(|t| t.clone()).unwrap_or_default();
     let (status, body) = match read(&stream) {
         Err(code) => err(code, "bad request"),
         Ok(_) if !enabled() => err(503, "the local API is off (turn it on in the console)"),
+        Ok(req) if req.method == "GET" && req.path == "/v1/events" => match authorize(&req, &token).map(|()| subscribe()) {
+            Err(e) => e,
+            Ok(None) => err(429, "at most 4 event listeners"),
+            Ok(Some(rx)) => {
+                let enabled = enabled.clone();
+                std::thread::spawn(move || stream_events(stream, rx, &*enabled));
+                return Ok(());
+            }
+        },
         Ok(req) => {
-            let token = token.lock().map(|t| t.clone()).unwrap_or_default();
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
@@ -208,7 +269,8 @@ fn handle(stream: TcpStream, token: &Mutex<String>, enabled: &dyn Fn() -> bool, 
 }
 
 /// Serve on 127.0.0.1:PORT for the life of the app (answers 503 while the switch is off).
-pub fn spawn(token: Arc<Mutex<String>>, enabled: impl Fn() -> bool + Send + 'static) {
+pub fn spawn(token: Arc<Mutex<String>>, enabled: impl Fn() -> bool + Send + Sync + 'static) {
+    let enabled: Enabled = Arc::new(enabled);
     let started = std::thread::Builder::new().name("bys-local-api".into()).spawn(move || {
         let Ok(listener) = TcpListener::bind(("127.0.0.1", PORT)) else {
             eprintln!("BetterYTS Stream: local API port {PORT} is in use");
@@ -363,5 +425,18 @@ mod tests {
         );
         assert_eq!(send(format!("POST / HTTP/1.1\r\nContent-Length: {}\r\n\r\n", MAX_BODY + 1)).unwrap_err(), 413);
         assert_eq!(send("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n".into()).unwrap_err(), 411);
+    }
+
+    #[test]
+    fn events_reach_listeners_and_are_capped() {
+        let a = subscribe().unwrap();
+        publish(&["{\"decision\":\"accepted\"}".to_owned()]);
+        assert_eq!(a.recv_timeout(Duration::from_secs(1)).unwrap(), "{\"decision\":\"accepted\"}");
+        let extra: Vec<_> = std::iter::from_fn(subscribe).take(10).collect();
+        assert_eq!(extra.len(), MAX_LISTENERS - 1, "capped");
+        drop(extra);
+        drop(a);
+        publish(&["x".to_owned()]);
+        assert!(subscribe().is_some(), "closed listeners are dropped");
     }
 }

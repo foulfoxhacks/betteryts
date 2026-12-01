@@ -42,6 +42,7 @@ fn append(lines: &[String]) {
     if lines.is_empty() {
         return;
     }
+    crate::local_api::publish(lines);
     if let Some(path) = FILE.get()
         && let Err(e) = append_to(path, lines)
     {

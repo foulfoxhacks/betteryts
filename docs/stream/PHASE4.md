@@ -28,7 +28,7 @@ Phase 4 goal: opt-in hardware and live VRChat input, with every safety rule in ย
 - [ ] OwO / GiggleTech: only after the above is proven.
 
 ### Integrations
-- [ ] **Local API `GET /v1/events`** (SSE, read-only): automation outcomes and source events with chat text redacted unless the owner opts in. Bound the number of clients and the buffer.
+- [x] **Local API `GET /v1/events`** (SSE, read-only): it streams the same redacted lines as the audit log (chain outcomes, emergency stop / re-arm; no chat text, names or user IDs). The usual host / Origin / token checks apply. At most 4 listeners, each with a 64-line bounded queue (slow listeners miss lines), and a ping every 15 s. A stream ends when the API is turned off.
 - [ ] **Variables and counters** (ยง3.3, carried over from Phase 3): persisted, e.g. a gift goal, usable in conditions and text templates.
 - [ ] **Editor:** editing branch / random / repeat steps (they're read-only now).
 - [ ] **Paid requests:** only after a provider choice and a legal review by the owner. Nothing is built before then.
