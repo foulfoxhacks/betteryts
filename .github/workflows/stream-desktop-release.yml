@@ -60,7 +60,10 @@ jobs:
           mkdir -p out
           find target/release/bundle -type f \( -name "*.msi" -o -name "*-setup.exe" -o -name "*.deb" \) -exec cp {} out/ \;
           ls out | grep -q . || { echo "no installers were produced"; exit 1; }
-          cd out && for f in *; do sha256sum "$f" > "$f.sha256"; done && ls -l
+          # GitHub turns spaces in asset names into dots; name files that way so `sha256sum -c` works.
+          cd out
+          for f in *\ *; do if [ -e "$f" ]; then mv "$f" "${f// /.}"; fi; done
+          for f in *; do sha256sum "$f" > "$f.sha256"; done && ls -l
       - uses: actions/upload-artifact@v4
         with:
           name: installers-${{ matrix.os }}

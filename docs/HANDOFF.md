@@ -79,7 +79,7 @@ Then [docs/stream/PHASE4.md](stream/PHASE4.md): emergency stop ✅ (button, tray
 
 - ~~TikTok signing~~: decided, TikFinity only. Its source is built; gift / like / follow / share fields still need checking against a live TikFinity.
 - **Discord application `1545979656262389900`:** rename it so presence reads "BetterYTS Stream", or create a new one and update `bys_discord::CLIENT_ID`.
-- **Publish decisions:** `stream-desktop-v0.2.0` is **published** as a pre-release (2026-11-25, downloads verified against their SHA-256). `stream-desktop-v0.1.0` is still a draft (superseded). Builds are unsigned until code signing is set up. `stream-desktop-v0.3.0` (Phase 3: automations, OBS, VRChat OSC, local overlay, local API, YouTube official API) is prepared as a **draft**; publish only when the owner says so.
+- **Publish decisions:** `stream-desktop-v0.2.0` is **published** as a pre-release (2026-11-25, downloads verified against their SHA-256). `stream-desktop-v0.1.0` is still a draft (superseded). Builds are unsigned until code signing is set up. `stream-desktop-v0.3.0` (Phase 3: automations, OBS, VRChat OSC, local overlay, local API, YouTube official API) is a **draft** pre-release (built from `a8d5221`; .msi / .exe / .deb checksums verified 2026-12-01); publish only when the owner says so. Phase 4 work after that commit isn't in it.
 
 ## Other projects (not in this repo)
 
