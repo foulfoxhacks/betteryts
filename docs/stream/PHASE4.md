@@ -35,8 +35,13 @@ Phase 4 goal: opt-in hardware and live VRChat input, with every safety rule in �
 - [ ] **Paid requests:** only after a provider choice and a legal review by the owner. Nothing is built before then.
 
 ### Release
-- [ ] **Release 0.4.0:** tag `stream-desktop-v0.4.0`, verify the draft's checksums, and publish when the owner says so.
-- [ ] **Docs:** blueprint §9 Phase 4 ✅; start `PHASE5.md` (signing, updater, more packages, retiring PearConnect Desktop).
+- [ ] **Release 0.4.0:** version 0.4.0; tag `stream-desktop-v0.4.0` builds the **draft**; verify its checksums; publish when the owner says so. _(Prepared; waiting on the owner to publish.)_
+- [x] **Docs:** blueprint §9 Phase 4 status (software done; owner-gated items marked as waiting); [PHASE5.md](PHASE5.md) started.
+
+### Waiting on the owner
+- [ ] OwO / GiggleTech and electrical outputs (PiShock, DG-LAB): not built until the owner decides and the haptics are proven on real hardware.
+- [ ] Paid requests: provider choice and legal review.
+- [ ] Live checks with VRChat, Intiface, OBS and YouTube.
 
 ## Carried from Phase 3 (verification with the owner)
 

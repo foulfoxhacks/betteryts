@@ -84,7 +84,9 @@ Then [docs/stream/PHASE4.md](stream/PHASE4.md). Done:
 Left, and each waits on the owner:
 - live checks with VRChat and Intiface before OwO / GiggleTech and the electrical outputs (PiShock, DG-LAB), which ship last;
 - paid requests (provider choice + legal review);
-- release 0.4.0 (owner says when).
+- release 0.4.0: draft from tag `stream-desktop-v0.4.0`; publishing waits on the owner.
+
+Then [docs/stream/PHASE5.md](stream/PHASE5.md): update check, AppImage/rpm, PearConnect retirement plan and settings import first. Signing, the auto-updater keys and macOS wait on the owner.
 
 ## Waiting on the owner
 
