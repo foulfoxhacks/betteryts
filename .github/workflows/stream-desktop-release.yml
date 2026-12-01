@@ -87,9 +87,11 @@ jobs:
           # on the runner), and dbus-run-session gives it one anyway. Keep the version in step with the manifest.
           flatpak install --user -y --noninteractive flathub org.flatpak.Builder org.gnome.Platform//50 org.gnome.Sdk//50
           fb() { dbus-run-session -- flatpak run --user org.flatpak.Builder "$@"; }
-          fb --user --force-clean --disable-rofiles-fuse fp/build fp/test.yml
+          timeout 20m bash -c "$(declare -f fb); fb --user --force-clean --disable-rofiles-fuse fp/build fp/test.yml"
           # The app must find every library (WebKitGTK 4.1 etc.) in the runtime, or the Flatpak can't start.
-          missing=$(fb --run fp/build fp/test.yml ldd /app/bin/betteryts-stream | grep 'not found' || true)
+          # Host flatpak runs ldd in the build dir against the installed SDK (the sandboxed builder's --run hangs on D-Bus).
+          out=$(timeout 5m flatpak build fp/build ldd /app/bin/betteryts-stream)
+          missing=$(echo "$out" | grep 'not found' || true)
           if [ -n "$missing" ]; then echo "Missing in the Flatpak runtime:"; echo "$missing"; exit 1; fi
           m=dev.foulfoxhacks.betteryts.stream.flatpak.yml
           python3 -I ../../tools/flatpak-manifest.py "$VERSION" "$sha" > "out/$m"
