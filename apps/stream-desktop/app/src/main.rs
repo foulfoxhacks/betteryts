@@ -15,6 +15,7 @@ mod presence;
 mod streamerbot;
 mod tikfinity;
 mod twitch;
+mod vrchat;
 
 use bys_store::{Profile, Secret, Secrets, Settings};
 use bys_stream_api::{Action, Client, Credential, HttpTransport, Kinds, Manage, QueueState};

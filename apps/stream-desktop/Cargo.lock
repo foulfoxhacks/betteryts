@@ -229,6 +229,7 @@ dependencies = [
  "bys-core",
  "bys-discord",
  "bys-obs",
+ "bys-osc",
  "bys-player",
  "bys-store",
  "bys-stream-api",

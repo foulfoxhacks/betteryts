@@ -31,7 +31,16 @@ fn now_ms() -> u64 {
 
 /// Outputs automation text can go to.
 /// `obs.scene` text = scene name; `obs.text` text = "Source name|text".
-pub const OUTPUTS: [&str; 5] = ["console", "twitch.chat", "overlay.alert", "obs.scene", "obs.text"];
+/// `vrchat.chatbox` text = chatbox message; `vrchat.param` text = "Name=value".
+pub const OUTPUTS: [&str; 7] = [
+    "console",
+    "twitch.chat",
+    "overlay.alert",
+    "obs.scene",
+    "obs.text",
+    "vrchat.chatbox",
+    "vrchat.param",
+];
 
 /// Text actions (delay ms, output, text) from one event's accepted plans.
 pub fn texts(engine: &mut Engine, ev: &Event, now: u64) -> Vec<(u64, String, String)> {
@@ -140,6 +149,20 @@ pub fn init(presence: Arc<Mutex<PresenceInput>>, chains: Vec<Chain>, chat: Sink,
             ..OutputLimits::digital_default()
         },
     );
+    governor.configure(
+        "vrchat.chatbox",
+        OutputLimits {
+            max_per_minute: 20,
+            ..OutputLimits::digital_default()
+        },
+    );
+    governor.configure(
+        "vrchat.param",
+        OutputLimits {
+            max_per_minute: 60,
+            ..OutputLimits::digital_default()
+        },
+    );
     let mut engine = Engine::new(governor);
     engine.set_chains(chains)?;
     let _ = STATE.set(State {
@@ -165,6 +188,16 @@ pub fn feed(ev: &Event) {
                 "twitch.chat" => (state.chat)(&text),
                 "overlay.alert" => crate::overlay::set_alert(text),
                 "obs.scene" => (state.obs)(bys_obs::ObsAction::Scene(text)),
+                "vrchat.chatbox" | "vrchat.param" => {
+                    let msg = if output == "vrchat.chatbox" {
+                        crate::vrchat::chatbox(&text)
+                    } else {
+                        crate::vrchat::param(&text)
+                    };
+                    if let Err(e) = msg.and_then(|m| crate::vrchat::send(&m, crate::vrchat::VRCHAT_OSC)) {
+                        eprintln!("BetterYTS Stream: VRChat OSC: {e}");
+                    }
+                }
                 "obs.text" => {
                     if let Some((source, value)) = text.split_once('|') {
                         (state.obs)(bys_obs::ObsAction::Text(source.trim().to_owned(), value.to_owned()));
