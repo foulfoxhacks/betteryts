@@ -8,6 +8,7 @@ import { namespace } from "./support/do.ts";
 import { redactUrl } from "../src/lib/http.ts";
 import { VrcPool } from "../src/vrc/pool.ts";
 import { VrcLinks } from "../src/vrc/links.ts";
+import { SyncVault } from "../src/sync/vault.ts";
 import { POOL_SIZE } from "../src/vrc/protocol.ts";
 
 Object.assign(env as object, {
@@ -18,6 +19,7 @@ Object.assign(env as object, {
 	TIKTOK_MODE: "sandbox",
 	VRC_POOL: namespace(VrcPool),
 	VRC_LINKS: namespace(VrcLinks),
+	SYNC: namespace(SyncVault),
 	ASSETS: { fetch: async () => new Response("<!doctype html><title>BetterYTS</title>", { headers: { "Content-Type": "text/html" } }) },
 });
 const worker = (await import("../src/index.ts")).default;
@@ -198,4 +200,15 @@ test("SEO: the canonical home page stays indexable; other hosts are noindex", as
 	assert.equal(home.headers.get("X-Robots-Tag"), null);
 	const preview = await worker.fetch!(new Request("https://betteryts.example.workers.dev/") as never, env as never, ctx);
 	assert.equal(preview.headers.get("X-Robots-Tag"), "noindex");
+});
+
+test("routes: library sync uploads and erases through the Worker (not blocked as GET-only)", async () => {
+	const path = `/api/sync/${"a".repeat(32)}`;
+	const headers = { Authorization: `Bearer ${"b".repeat(64)}`, "Content-Type": "application/json" };
+	assert.equal((await call(path, { headers })).status, 404, "nothing synced yet");
+	const put = await call(path, { method: "PUT", headers, body: JSON.stringify({ iv: "A".repeat(16), data: "B".repeat(40), baseVersion: 0 }) });
+	assert.equal(put.status, 200, await put.clone().text());
+	assert.equal(((await put.json()) as { data: { version: number } }).data.version, 1);
+	assert.equal((await call(path, { headers })).status, 200);
+	assert.equal((await call(path, { method: "DELETE", headers })).status, 200);
 });

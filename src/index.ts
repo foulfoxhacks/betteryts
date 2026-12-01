@@ -594,6 +594,8 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	if (path === "/api/inworld/complete" || path === "/api/inworld/library" || path === "/tt/start") return (await linkRoutes(req, url, env)) ?? errorJson("Not found", 404);
 	// BetterYTS Stream (song requests, queue, overlays): its own JSON API with its own CORS rules.
 	if (path.startsWith("/api/stream/")) return (await streamRoutes(req, url, path, clientOptions(url))) as Response;
+	// Library sync uploads (PUT) and erases (DELETE), so it must come before the GET-only check below.
+	if (path.startsWith("/api/sync/")) return syncRoutes(req, path, env.SYNC as unknown as DurableObjectNamespace<SyncVault>);
 	if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
 	if (req.method !== "GET" && req.method !== "HEAD") return errorJson("Method not allowed", 405);
 
@@ -686,7 +688,6 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	}
 
 	if (path.startsWith("/api/rooms/")) return apiRooms(req, path);
-	if (path.startsWith("/api/sync/")) return syncRoutes(req, path, env.SYNC as unknown as DurableObjectNamespace<SyncVault>);
 	if (path.startsWith("/api/")) return errorJson("Unknown endpoint. See /api", 404);
 
 	const roomMatch = /^\/room\/([A-Za-z0-9]{6})$/.exec(path);
