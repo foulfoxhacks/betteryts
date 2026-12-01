@@ -243,6 +243,40 @@ pub fn run_chain(id: &str, ev: &Event) -> &'static str {
     status
 }
 
+/// Live-input follow level (`vrchat.param:Name` or another output) as a one-action plan through
+/// the governor (audience origin), then run at once. Refused levels are dropped.
+pub fn follow(target: &str, value: f32) {
+    let Some(state) = STATE.get() else { return };
+    let (output, text) = match target.split_once(':') {
+        Some((o, name)) => (o, format!("{name}={value:.3}")),
+        None => (target, format!("{value:.3}")),
+    };
+    if !OUTPUTS.contains(&output) {
+        return;
+    }
+    let plan = bys_core::chain::Plan {
+        actions: vec![bys_core::chain::Planned {
+            at_ms: 0,
+            action: bys_core::chain::Action {
+                output: output.to_owned(),
+                command: Command::Text(text.clone()),
+            },
+        }],
+        length_ms: 0,
+    };
+    let now = now_ms();
+    let Ok(checked) = state
+        .engine
+        .lock()
+        .map(|mut e| e.governor.check(&plan, bys_core::governor::Origin::Audience, now))
+    else {
+        return;
+    };
+    if checked.is_ok() {
+        schedule(vec![(0, output.to_owned(), text)], Arc::new(execute));
+    }
+}
+
 /// Bumped by the emergency stop: actions scheduled under an older value never run.
 static STOP_GEN: AtomicU64 = AtomicU64::new(0);
 

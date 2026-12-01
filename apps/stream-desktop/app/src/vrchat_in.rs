@@ -4,12 +4,15 @@
 //! console knows the current avatar and its parameters with their types. Only one app can own
 //! port 9001; if another OSC tool has it, the status says so.
 
+use bys_core::event::{Event, EventKind, Platform, RawEvent, Value as EvValue};
+use bys_core::input::{InputRule, InputState, MAX_RULES, Signal};
 use bys_osc::{Arg, decode};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::net::UdpSocket;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -87,12 +90,13 @@ fn load_avatar(id: &str) -> Result<(String, Vec<Param>), String> {
 }
 
 /// Apply one incoming OSC message to the state.
-pub fn apply(state: &mut AvatarState, packet: &[u8], load: impl Fn(&str) -> Result<(String, Vec<Param>), String>) {
-    let Ok(msg) = decode(packet) else { return };
+/// Returns the parameter name when a parameter value changed.
+pub fn apply(state: &mut AvatarState, packet: &[u8], load: impl Fn(&str) -> Result<(String, Vec<Param>), String>) -> Option<String> {
+    let Ok(msg) = decode(packet) else { return None };
     if msg.address == "/avatar/change" {
-        let Some(Arg::Str(id)) = msg.args.first() else { return };
+        let Some(Arg::Str(id)) = msg.args.first() else { return None };
         if !valid_avatar_id(id) || *id == state.avatar_id {
-            return;
+            return None;
         }
         state.avatar_id = id.clone();
         state.values.clear();
@@ -105,18 +109,114 @@ pub fn apply(state: &mut AvatarState, packet: &[u8], load: impl Fn(&str) -> Resu
             Some(Arg::Bool(b)) => f32::from(u8::from(*b)),
             Some(Arg::Int(i)) => *i as f32,
             Some(Arg::Float(f)) => *f,
-            _ => return,
+            _ => return None,
         };
         if state.values.len() < MAX_VALUES || state.values.contains_key(name) {
             state.values.insert(name.to_owned(), value);
+            return Some(name.to_owned());
+        }
+    }
+    None
+}
+
+pub const RULES_SCHEMA: u32 = 1;
+const MAX_RULES_FILE: usize = 64 * 1024;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RulesFile {
+    schema: u32,
+    rules: Vec<InputRule>,
+}
+
+static RULES: Mutex<(Vec<InputRule>, InputState)> = Mutex::new((Vec::new(), InputState::new()));
+
+/// Parse and validate `inputs.json` (live input rules).
+pub fn parse_rules(json: &str) -> Result<Vec<InputRule>, String> {
+    if json.len() > MAX_RULES_FILE {
+        return Err("input rules file is larger than 64 KB".into());
+    }
+    let f: RulesFile = serde_json::from_str(json).map_err(|e| format!("input rules are invalid: {e}"))?;
+    if f.schema != RULES_SCHEMA || f.rules.len() > MAX_RULES {
+        return Err(format!("input rules: schema {RULES_SCHEMA}, at most {MAX_RULES} rules"));
+    }
+    f.rules.iter().try_for_each(InputRule::validate)?;
+    Ok(f.rules)
+}
+
+pub fn rules_json() -> Result<String, String> {
+    let rules = RULES.lock().map(|r| r.0.clone()).unwrap_or_default();
+    serde_json::to_string_pretty(&RulesFile { schema: RULES_SCHEMA, rules }).map_err(|e| e.to_string())
+}
+
+fn set_rules(rules: Vec<InputRule>) {
+    if let Ok(mut r) = RULES.lock() {
+        *r = (rules, InputState::new());
+    }
+}
+
+/// Missing file = no rules; a damaged file is reported and left as is.
+pub fn load_rules(path: &Path) {
+    match std::fs::read_to_string(path) {
+        Ok(s) => match parse_rules(&s) {
+            Ok(r) => set_rules(r),
+            Err(e) => eprintln!("BetterYTS Stream: {e}"),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => eprintln!("BetterYTS Stream: input rules: {e}"),
+    }
+}
+
+/// Validate, save atomically, apply.
+pub fn save_rules(path: &Path, json: &str) -> Result<usize, String> {
+    let rules = parse_rules(json)?;
+    let n = rules.len();
+    let tmp = path.with_extension("json.tmp");
+    let body = serde_json::to_string_pretty(&RulesFile {
+        schema: RULES_SCHEMA,
+        rules: rules.clone(),
+    })
+    .map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
+    set_rules(rules);
+    Ok(n)
+}
+
+/// Run the rules for one changed parameter: triggers become `osc_input` events (audience origin,
+/// since other players can touch contacts), follow levels go to the governor-checked output.
+fn run_rules(values: &BTreeMap<String, f32>, changed: &str) {
+    let signals = match RULES.lock() {
+        Ok(mut r) => {
+            let (rules, state) = &mut *r;
+            state.step(rules, values, changed)
+        }
+        Err(_) => return,
+    };
+    for s in signals {
+        match s {
+            Signal::Fire { rule, value } => {
+                static SEQ: AtomicU64 = AtomicU64::new(0);
+                let id = format!("osc-{}", SEQ.fetch_add(1, Ordering::Relaxed));
+                let raw = RawEvent {
+                    id: &id,
+                    amount: f64::from(value),
+                    fields: vec![("rule", EvValue::Text(rule)), ("param", EvValue::Text(changed.to_owned()))],
+                    ..Default::default()
+                };
+                if let Ok(ev) = Event::new(Platform::VrChat, EventKind::OscInput, raw) {
+                    crate::automation::feed(&ev);
+                }
+            }
+            Signal::Level { output, value, .. } => crate::automation::follow(&output, value),
         }
     }
 }
 
 /// Listen while `enabled()`; the socket is closed when it's turned off.
 pub fn spawn(state: Arc<Mutex<AvatarState>>, enabled: impl Fn() -> bool + Send + 'static) {
+    let shared = state.clone();
     let set = move |f: &dyn Fn(&mut AvatarState)| {
-        if let Ok(mut s) = state.lock() {
+        if let Ok(mut s) = shared.lock() {
             f(&mut s);
         }
     };
@@ -143,7 +243,13 @@ pub fn spawn(state: Arc<Mutex<AvatarState>>, enabled: impl Fn() -> bool + Send +
                     && from.ip().is_loopback()
                 {
                     let packet = buf.get(..n).unwrap_or_default();
-                    set(&|s| apply(s, packet, load_avatar));
+                    let changed = state
+                        .lock()
+                        .ok()
+                        .and_then(|mut s| apply(&mut s, packet, load_avatar).map(|c| (c, s.values.clone())));
+                    if let Some((name, values)) = changed {
+                        run_rules(&values, &name);
+                    }
                 }
             }
         }
@@ -203,6 +309,16 @@ mod tests {
         assert_eq!(s.values.get("Tail"), Some(&0.5));
         apply(&mut s, &pkt("/avatar/change", Arg::Str("not-an-avatar".into())), |_| Err("x".into()));
         assert_eq!(s.avatar_id, AV);
-        apply(&mut s, b"garbage!", load);
+        assert_eq!(apply(&mut s, b"garbage!", load), None);
+        assert_eq!(apply(&mut s, &pkt("/avatar/parameters/Ears", Arg::Bool(false)), load), Some("Ears".into()));
+    }
+
+    #[test]
+    fn input_rules_file() {
+        let json = r#"{"schema":1,"rules":[{"id":"head","enabled":true,"include":["Touch_*"],"exclude":[],"deadzone":0.1,"scale":1.0,"smoothing":0.0,"mode":{"trigger":{"threshold":0.5,"rearm":0.2}}},
+            {"id":"mirror","enabled":true,"include":["Hand"],"exclude":[],"deadzone":0.0,"scale":1.0,"smoothing":0.5,"mode":{"follow":{"output":"vrchat.param:Glow","step":0.05}}}]}"#;
+        assert_eq!(parse_rules(json).unwrap().len(), 2);
+        assert!(parse_rules(&json.replace("\"rearm\":0.2", "\"rearm\":0.9")).is_err(), "validated");
+        assert!(parse_rules(r#"{"schema":2,"rules":[]}"#).is_err());
     }
 }

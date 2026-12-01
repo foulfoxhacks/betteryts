@@ -6,7 +6,7 @@
 	const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
 	const $ = (id) => document.getElementById(id);
 	const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
-	const KINDS = { gift: "Gift", follow: "Follow", cheer: "Cheer (bits)", raid: "Raid", share: "Share", subscribe: "Sub", like: "Like", external: "Local API call" };
+	const KINDS = { gift: "Gift", follow: "Follow", cheer: "Cheer (bits)", raid: "Raid", share: "Share", subscribe: "Sub", like: "Like", external: "Local API call", osc_input: "VRChat input rule" };
 	let chains = [];
 	let steps = [];
 
@@ -126,6 +126,19 @@
 		);
 	}
 
+	// Live input rules: edited as JSON, validated in Rust.
+	const EXAMPLE = { schema: 1, rules: [{ id: "head-pat", enabled: false, include: ["Contact_Head*"], exclude: [], deadzone: 0.1, scale: 1, smoothing: 0, mode: { trigger: { threshold: 0.5, rearm: 0.2 } } }] };
+	async function loadInputs() {
+		const json = JSON.parse(await invoke("inputs_get"));
+		$("inputs-json").value = JSON.stringify(json.rules.length ? json : EXAMPLE, null, 2);
+	}
+	$("inputs-save").addEventListener("click", () =>
+		run(async () => {
+			const n = await invoke("inputs_save", { json: $("inputs-json").value });
+			toast(`${n} input rule${n === 1 ? "" : "s"} saved and active.`);
+		}),
+	);
+
 	// Navigation between Get Live and Automations.
 	for (const a of document.querySelectorAll("[data-view]")) {
 		a.onclick = (e) => {
@@ -138,6 +151,7 @@
 			if (auto) run(async () => {
 				await load();
 				await loadLimits();
+				await loadInputs();
 			});
 		};
 	}

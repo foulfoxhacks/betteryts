@@ -484,6 +484,17 @@ fn set_vrchat_input(state: tauri::State<'_, AppState>, enabled: bool) -> Res<Set
     Ok(s.clone())
 }
 
+#[tauri::command]
+fn inputs_get() -> Res<String> {
+    vrchat_in::rules_json()
+}
+
+/// Validate and save live input rules (`inputs.json`); they apply immediately.
+#[tauri::command]
+fn inputs_save(state: tauri::State<'_, AppState>, json: String) -> Res<usize> {
+    vrchat_in::save_rules(&state.path.with_file_name("inputs.json"), &json)
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .setup(|app| {
@@ -561,6 +572,7 @@ fn main() {
                 presence: presence.clone(),
             });
             youtube::spawn(youtube.clone());
+            vrchat_in::load_rules(&dir.join("inputs.json"));
             let avatar = Arc::new(Mutex::new(vrchat_in::AvatarState::default()));
             let vr_settings = settings.clone();
             vrchat_in::spawn(avatar.clone(), move || vr_settings.lock().is_ok_and(|s| s.vrchat_input));
@@ -645,7 +657,9 @@ fn main() {
             output_limits,
             set_output_limits,
             vrchat_avatar,
-            set_vrchat_input
+            set_vrchat_input,
+            inputs_get,
+            inputs_save
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

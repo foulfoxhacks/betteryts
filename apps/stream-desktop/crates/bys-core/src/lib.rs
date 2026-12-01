@@ -9,6 +9,7 @@ pub mod chain;
 pub mod condition;
 pub mod event;
 pub mod governor;
+pub mod input;
 
 use chain::{Chain, Plan, PlanError, Rng};
 use event::Event;
