@@ -19,10 +19,10 @@ PearConnect (Node / Electron, `apps/pearconnect`) is being replaced by **BetterY
 | Discord Rich Presence | Discord Rich Presence | ✅ |
 | Queue / player overlays, social ticker, portrait layouts | Local overlay (now playing, alerts) | Partial: no ticker or portrait layouts yet |
 | Temporary website request codes | BetterYTS Stream `/stream` request form | ✅ |
-| Guided setup / test flow | Console rows with status per source | Partial |
+| Guided setup / test flow | Console "Check setup" with a next step per item | ✅ |
 | — | Automations, OBS, VRChat, haptics, variables, audit log | New |
 
-**Gaps to close before retiring:** the social ticker, portrait overlay layouts and a guided first-run check. Each becomes a PHASE5 item when work on it starts.
+**Gaps to close before retiring:** the social ticker and portrait overlay layouts. Each becomes a PHASE5 item when work on it starts.
 
 ## Moving a user's settings
 

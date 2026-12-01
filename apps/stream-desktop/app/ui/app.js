@@ -359,6 +359,17 @@ $("t-up").addEventListener("change", (e) =>
 );
 checkUpdates(false).catch(() => {});
 
+// ---- Setup check ----
+$("setup-btn").addEventListener("click", () =>
+	run(async () => {
+		const list = await invoke("setup_check");
+		$("setup-list").replaceChildren(...list.map((c) => el("li", "", `${c.ok ? "✓" : "✗"} ${c.item}${c.hint ? ` — ${c.hint}` : ""}`)));
+		$("setup-list").hidden = false;
+		const todo = list.filter((c) => !c.ok).length;
+		toast(todo ? `${todo} thing${todo === 1 ? "" : "s"} to set up before going live.` : "Everything is ready.");
+	}),
+);
+
 // ---- PearConnect import (the pasted text goes to Rust; the token goes to the keychain) ----
 $("pc-open").addEventListener("click", () => ($("pc-box").hidden = !$("pc-box").hidden));
 $("pc-import").addEventListener("click", () =>

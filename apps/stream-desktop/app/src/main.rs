@@ -17,6 +17,7 @@ mod oscquery;
 mod overlay;
 mod playback;
 mod presence;
+mod setup;
 mod streamerbot;
 mod tikfinity;
 mod twitch;
@@ -569,6 +570,31 @@ fn import_pearconnect(state: tauri::State<'_, AppState>, env: String) -> Res<imp
     Ok(report)
 }
 
+/// Guided setup check: what's ready and what to do next.
+#[tauri::command]
+fn setup_check(state: tauri::State<'_, AppState>) -> Res<Vec<setup::Check>> {
+    let (session, pear_enabled) = {
+        let s = lock(&state)?;
+        let cred = state.secrets.get(Secret::SessionCredential).ok().flatten().is_some();
+        (s.session_code.is_some() && cred, s.pear.enabled)
+    };
+    let player = state.player.lock().map(|p| p.state.clone()).unwrap_or_default();
+    let twitch = state.twitch.status.lock().map(|s| s.state.clone()).unwrap_or_default();
+    let youtube = state.youtube.status.lock().map(|s| s.state.clone()).unwrap_or_default();
+    let tikfinity = state.tikfinity.lock().map(|s| s.state.clone()).unwrap_or_default();
+    let streamerbot = state.streamerbot.lock().map(|s| s.state.clone()).unwrap_or_default();
+    Ok(setup::run(&setup::Inputs {
+        session,
+        pear_enabled,
+        player: &player,
+        twitch: &twitch,
+        youtube: &youtube,
+        tikfinity: &tikfinity,
+        streamerbot: &streamerbot,
+        automations: automation::current().len(),
+    }))
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .setup(|app| {
@@ -750,7 +776,8 @@ fn main() {
             variables_save,
             update_check,
             set_check_updates,
-            import_pearconnect
+            import_pearconnect,
+            setup_check
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {
