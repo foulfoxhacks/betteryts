@@ -52,6 +52,7 @@
 						<div class="player"><div><b id="twitch-state">Twitch: off</b><span id="twitch-info" class="muted"></span></div><div class="player-actions"><label class="tg" title="Answer requests in Twitch chat (connect again after turning on)"><span>Replies</span><input type="checkbox" id="t-replies" /><i></i></label><button class="btn small" id="twitch-btn" type="button">Connect Twitch</button></div></div>
 						<div class="player"><div><b>OBS overlay</b><span class="muted">Add as a Browser Source</span></div><button class="btn small" id="overlay-btn" type="button">Copy overlay URL</button></div>
 						<div class="player"><div><b>OBS</b><span class="muted">obs-websocket on this computer</span></div><div class="player-actions"><input id="obs-pass" type="password" maxlength="256" placeholder="OBS password" autocomplete="off" /><button class="btn small" id="obs-save" type="button">Save</button><label class="tg"><span>OBS</span><input type="checkbox" id="t-obs" /><i></i></label></div></div>
+						<div class="player"><div><b>Local API</b><span class="muted">For scripts on this computer: 127.0.0.1:47824</span></div><div class="player-actions"><button class="btn small" id="api-copy" type="button">Copy token</button><button class="btn small" id="api-rotate" type="button">New token</button><label class="tg"><span>API</span><input type="checkbox" id="t-api" /><i></i></label></div></div>
 						<div class="player"><div><b id="sb-state">Streamer.bot: off</b><span id="sb-info" class="muted"></span></div><label class="tg" title="YouTube, Kick and more through Streamer.bot (see the BetterYTS action)"><span>Streamer.bot</span><input type="checkbox" id="t-sb" /><i></i></label></div>
 						<div class="player"><div><b id="tiktok-state">TikTok (TikFinity): off</b><span id="tiktok-info" class="muted"></span></div><label class="tg" title="Reads TikTok LIVE through TikFinity on this computer"><span>TikTok</span><input type="checkbox" id="t-tiktok" /><i></i></label></div>
 					</div>
@@ -94,7 +95,7 @@
 					<h2>New automation</h2>
 					<div class="row">
 						<input id="chain-name" maxlength="60" placeholder="Name, e.g. Thank gifters" />
-						<label>When <select id="chain-kind"><option value="gift">Gift</option><option value="follow">Follow</option><option value="cheer">Cheer (bits)</option><option value="raid">Raid</option><option value="share">Share</option><option value="subscribe">Sub</option><option value="like">Like</option></select></label>
+						<label>When <select id="chain-kind"><option value="gift">Gift</option><option value="follow">Follow</option><option value="cheer">Cheer (bits)</option><option value="raid">Raid</option><option value="share">Share</option><option value="subscribe">Sub</option><option value="like">Like</option><option value="external">Local API call</option></select></label>
 						<label>on <select id="chain-platform"><option value="">any platform</option><option value="twitch">Twitch</option><option value="tiktok">TikTok</option><option value="youtube">YouTube</option><option value="kick">Kick</option></select></label>
 						<label>amount ≥ <input id="chain-min" type="number" min="0" value="0" /></label>
 						<label>cooldown s <input id="chain-cooldown" type="number" min="0" value="0" /></label>

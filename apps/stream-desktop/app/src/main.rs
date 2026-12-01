@@ -9,6 +9,7 @@
 
 mod automation;
 mod chat;
+mod local_api;
 mod overlay;
 mod playback;
 mod presence;
@@ -33,6 +34,7 @@ struct AppState {
     twitch: Arc<twitch::Shared>,
     tikfinity: Arc<Mutex<tikfinity::TikFinityStatus>>,
     streamerbot: Arc<Mutex<streamerbot::SbStatus>>,
+    api_token: Arc<Mutex<String>>,
 }
 
 type Res<T> = Result<T, String>;
@@ -369,6 +371,27 @@ async fn obs_test(state: tauri::State<'_, AppState>, scene: String) -> Res<()> {
     blocking(move || bys_obs::run(&url, password.as_deref(), &bys_obs::ObsAction::Scene(scene))).await
 }
 
+/// Turn the local API on or off.
+#[tauri::command]
+fn set_local_api(state: tauri::State<'_, AppState>, enabled: bool) -> Res<Settings> {
+    let mut s = lock(&state)?;
+    s.local_api = enabled;
+    save(&state, &s)?;
+    Ok(s.clone())
+}
+
+/// The local API token, for the owner to copy into their tool. `rotate` replaces it first.
+#[tauri::command]
+fn local_api_token(state: tauri::State<'_, AppState>, rotate: bool) -> Res<String> {
+    let mut token = state.api_token.lock().map_err(|_| "local API unavailable".to_owned())?;
+    if rotate {
+        let t = overlay::new_token()?;
+        state.secrets.set(Secret::LocalApiToken, &t).map_err(|e| e.to_string())?;
+        *token = t;
+    }
+    Ok(token.clone())
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .setup(|app| {
@@ -402,6 +425,18 @@ fn main() {
                 }
             };
             overlay::spawn(overlay_token, presence.clone());
+            // Local API: same token handling, off until the owner turns it on.
+            let api_token = match secrets.get(Secret::LocalApiToken).ok().flatten() {
+                Some(t) => t,
+                None => {
+                    let t = overlay::new_token()?;
+                    secrets.set(Secret::LocalApiToken, &t).map_err(|e| e.to_string())?;
+                    t
+                }
+            };
+            let api_token = Arc::new(Mutex::new(api_token));
+            let api_settings = settings.clone();
+            local_api::spawn(api_token.clone(), move || api_settings.lock().is_ok_and(|s| s.local_api));
             let twitch = Arc::new(twitch::Shared {
                 settings: settings.clone(),
                 path: path.clone(),
@@ -442,6 +477,7 @@ fn main() {
                 twitch,
                 tikfinity: tikfinity_status,
                 streamerbot: sb_status,
+                api_token,
             });
             Ok(())
         })
@@ -473,7 +509,9 @@ fn main() {
             chains_save,
             set_obs,
             set_obs_password,
-            obs_test
+            obs_test,
+            set_local_api,
+            local_api_token
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

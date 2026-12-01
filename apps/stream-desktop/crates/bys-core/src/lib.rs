@@ -65,10 +65,24 @@ impl Engine {
     /// Process one event at `now_ms`. Accepted plans are recorded by the governor and cooldowns
     /// start; the caller schedules their actions relative to `now_ms`.
     pub fn handle(&mut self, ev: &Event, now_ms: u64, rng: &mut impl Rng) -> Vec<Outcome> {
+        self.evaluate(ev, now_ms, rng, None)
+    }
+
+    /// Like [`Engine::handle`], but only for the chain with this ID (used by the local API). The
+    /// chain must still be enabled and its trigger must match `ev`; cooldowns and the governor apply.
+    pub fn handle_chain(&mut self, id: &str, ev: &Event, now_ms: u64, rng: &mut impl Rng) -> Option<Outcome> {
+        self.evaluate(ev, now_ms, rng, Some(id)).pop()
+    }
+
+    fn evaluate(&mut self, ev: &Event, now_ms: u64, rng: &mut impl Rng, only: Option<&str>) -> Vec<Outcome> {
         let origin = if ev.is_owner_origin() { Origin::Owner } else { Origin::Audience };
         let user = ev.actor.as_ref().map(|a| format!("{}:{}", ev.platform.as_str(), a.id));
         let mut out = Vec::new();
-        for chain in self.chains.iter().filter(|c| c.enabled && c.trigger.matches(ev)) {
+        for chain in self
+            .chains
+            .iter()
+            .filter(|c| only.is_none_or(|id| c.id == id) && c.enabled && c.trigger.matches(ev))
+        {
             let since = |last: Option<&u64>, cd: u64| last.map(|t| (t.saturating_add(cd)).saturating_sub(now_ms)).filter(|r| *r > 0);
             if let Some(remaining_ms) = since(self.last_run.get(&chain.id), chain.cooldown_ms) {
                 out.push(Outcome::Cooldown {
@@ -195,5 +209,22 @@ mod tests {
         let mut e = Engine::default();
         assert!(e.set_chains(vec![chain("x", "chat", 0, 0), chain("x", "chat", 0, 0)]).is_err());
         assert!(e.set_chains(vec![chain("", "chat", 0, 0)]).is_err());
+    }
+
+    #[test]
+    fn one_chain_by_id() {
+        let mut g = Governor::new();
+        g.configure("chat", OutputLimits::digital_default());
+        let mut e = Engine::new(g);
+        e.set_chains(vec![chain("a", "chat", 10_000, 0), chain("b", "chat", 0, 0)]).unwrap();
+        let mut rng = XorShift::new(1);
+        assert!(matches!(e.handle_chain("a", &gift("u"), 0, &mut rng), Some(Outcome::Accepted { chain, .. }) if chain == "a"));
+        assert!(
+            matches!(e.handle_chain("a", &gift("u"), 1, &mut rng), Some(Outcome::Cooldown { .. })),
+            "cooldowns still apply"
+        );
+        assert_eq!(e.handle_chain("zzz", &gift("u"), 2, &mut rng), None);
+        let chat = Event::new(Platform::Twitch, EventKind::Chat, RawEvent { id: "c", ..Default::default() }).unwrap();
+        assert_eq!(e.handle_chain("b", &chat, 3, &mut rng), None, "the trigger must still match");
     }
 }

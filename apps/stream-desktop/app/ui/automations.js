@@ -6,7 +6,7 @@
 	const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
 	const $ = (id) => document.getElementById(id);
 	const el = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text !== undefined ? { textContent: text } : {});
-	const KINDS = { gift: "Gift", follow: "Follow", cheer: "Cheer (bits)", raid: "Raid", share: "Share", subscribe: "Sub", like: "Like" };
+	const KINDS = { gift: "Gift", follow: "Follow", cheer: "Cheer (bits)", raid: "Raid", share: "Share", subscribe: "Sub", like: "Like", external: "Local API call" };
 	let chains = [];
 	let steps = [];
 

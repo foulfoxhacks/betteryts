@@ -173,6 +173,8 @@ pub struct Settings {
     pub tikfinity: TikFinitySettings,
     pub obs: ObsSettings,
     pub streamerbot: StreamerBotSettings,
+    /// Local API for scripts and tools on this computer (loopback, bearer token; off by default).
+    pub local_api: bool,
     /// Which request types the Get Live toggles accept.
     pub accept_songs: bool,
     pub accept_videos: bool,
@@ -192,6 +194,7 @@ impl Default for Settings {
             tikfinity: TikFinitySettings::default(),
             obs: ObsSettings::default(),
             streamerbot: StreamerBotSettings::default(),
+            local_api: false,
             accept_songs: true,
             accept_videos: false,
             accept_shoutouts: false,

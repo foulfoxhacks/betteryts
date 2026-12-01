@@ -45,8 +45,11 @@ pub const OUTPUTS: [&str; 7] = [
 /// Text actions (delay ms, output, text) from one event's accepted plans.
 pub fn texts(engine: &mut Engine, ev: &Event, now: u64) -> Vec<(u64, String, String)> {
     let mut rng = XorShift::new(now ^ 0x5bd1_e995);
-    engine
-        .handle(ev, now, &mut rng)
+    accepted_texts(engine.handle(ev, now, &mut rng))
+}
+
+fn accepted_texts(outcomes: Vec<Outcome>) -> Vec<(u64, String, String)> {
+    outcomes
         .into_iter()
         .filter_map(|o| if let Outcome::Accepted { plan, .. } = o { Some(plan) } else { None })
         .flat_map(|plan| plan.actions)
@@ -177,9 +180,35 @@ pub fn init(presence: Arc<Mutex<PresenceInput>>, chains: Vec<Chain>, chat: Sink,
 /// Feed one source event; each text goes to its output at its planned time.
 pub fn feed(ev: &Event) {
     let Some(state) = STATE.get() else { return };
-    let Ok(list) = state.engine.lock().map(|mut e| texts(&mut e, ev, now_ms())) else {
-        return;
+    if let Ok(list) = state.engine.lock().map(|mut e| texts(&mut e, ev, now_ms())) {
+        dispatch(list);
+    }
+}
+
+/// Run one chain by ID (local API): same trigger match, cooldowns and governor as any event.
+/// Returns "accepted", "cooldown", "refused", "plan_failed" or "no_match".
+pub fn run_chain(id: &str, ev: &Event) -> &'static str {
+    let Some(state) = STATE.get() else { return "no_match" };
+    let now = now_ms();
+    let Ok(outcome) = state
+        .engine
+        .lock()
+        .map(|mut e| e.handle_chain(id, ev, now, &mut XorShift::new(now ^ 0x9e37_79b9)))
+    else {
+        return "no_match";
     };
+    let status = match &outcome {
+        Some(Outcome::Accepted { .. }) => "accepted",
+        Some(Outcome::Cooldown { .. }) => "cooldown",
+        Some(Outcome::Refused { .. }) => "refused",
+        Some(Outcome::PlanFailed { .. }) => "plan_failed",
+        None => "no_match",
+    };
+    dispatch(accepted_texts(outcome.into_iter().collect()));
+    status
+}
+
+fn dispatch(list: Vec<(u64, String, String)>) {
     for (delay, output, text) in list {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(delay));

@@ -53,6 +53,7 @@ function showProfile() {
 	$("t-tiktok").checked = !!settings.tikfinity?.enabled;
 	$("t-sb").checked = !!settings.streamerbot?.enabled;
 	$("t-obs").checked = !!settings.obs?.enabled;
+	$("t-api").checked = !!settings.localApi;
 	$("t-replies").checked = !!settings.twitch?.replies;
 }
 let profileTimer = null;
@@ -253,6 +254,21 @@ $("obs-save").addEventListener("click", () =>
 		toast("OBS password saved in your system keychain.");
 	}),
 );
+
+// ---- Local API ----
+$("t-api").addEventListener("change", (e) =>
+	run(async () => {
+		settings = await invoke("set_local_api", { enabled: e.target.checked });
+	}),
+);
+for (const [id, rotate] of [["api-copy", false], ["api-rotate", true]]) {
+	$(id).addEventListener("click", () =>
+		run(async () => {
+			await navigator.clipboard.writeText(await invoke("local_api_token", { rotate }));
+			toast(rotate ? "New local API token copied. The old one no longer works." : "Local API token copied. Send it as: Authorization: Bearer <token>. Keep it private.");
+		}),
+	);
+}
 
 // ---- Streamer.bot ----
 async function refreshSb() {

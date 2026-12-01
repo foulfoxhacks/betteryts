@@ -1,6 +1,6 @@
 # BetterYTS — agent handoff
 
-Last updated 2026-11-26. Read this file first, then the linked checklists. It's written for an agent picking up the work cold.
+Last updated 2026-11-30. Read this file first, then the linked checklists. It's written for an agent picking up the work cold.
 
 ## Owner rules (always apply)
 
@@ -56,17 +56,18 @@ Last updated 2026-11-26. Read this file first, then the linked checklists. It's 
 7. **Indexing audit (2026-11-26):** the root cause of the drop was the old catch-all that 302'd every unknown path (and `/search?q=` for crawlers) to YouTube, which reads as an open/sneaky redirect (fixed 2026-11-24, item 3). Also fixed: `/llms.html` and `/robots.html` were canonical and in the sitemap but 307 to `/llms` and `/robots`; `workersDev: false`; non-canonical hosts get `noindex`; `npm run check:sitemap` now rejects canonicals that aren't the served route. Owner: request reindexing in Search Console and check Manual actions / Security issues.
 8. **PearConnect dependencies (2026-11-26):** express → `node:http` + `@foulfoxhacks/ametherian-schema` (`parseJson`), dotenv → `process.loadEnvFile` / `util.parseEnv`, tmi.js → built-in IRC-over-WebSocket client on `ws`. Ametherian packages are installed from the `v0.1.0-build.8` GitHub release tarballs (integrity pinned in the lockfile, checked against `SHA256SUMS`). Left: `youtube-chat` (unofficial, pulls axios).
 9. **YouTube chat scraper (2026-11-26):** Ametherian package `@foulfoxhacks/ametherian-youtube-chat` (Ametherian PR #29, merged, release `v0.1.0-build.13`); separate Worker `workers/youtube-chat` (`betteryts-youtube-chat`, `ytchat.foulfoxhacks.dev`), pinned to that release, with its own CI (`youtube-chat-worker.yml`) and in the OSV check; PearConnect's YouTube adapter uses it and `youtube-chat` (axios) is gone. **Owner:** deploy the Worker (`cd workers/youtube-chat && npm ci && npm run deploy`, or a Cloudflare Git build with root `workers/youtube-chat`); until then PearConnect's YouTube source reports "not reachable" and retries. Not yet verified against live YouTube polling.
-10. **Dependency check:** 972 locked versions checked against OSV. npm is clean; the 6 Rust notices are reviewed and accepted with reasons.
+10. **Phase 3 (2026-11-30):** chain storage, editor, outputs (console, Twitch chat, overlay alert), OBS, VRChat OSC and the **Local API** (`127.0.0.1:47824`, off by default, keychain bearer token, runs through the governor) are done; see `PHASE3.md`.
+11. **Dependency check:** 972 locked versions checked against OSV. npm is clean; the 6 Rust notices are reviewed and accepted with reasons.
 
 ## Next (in order)
 
 Phase 2 is done. Continue with [docs/stream/PHASE3.md](stream/PHASE3.md):
-1. Chain storage
-2. Chain editor UI
-3. Outputs
-4. OBS
-5. VRChat OSC
-6. Local API
+1. ~~Chain storage~~ ✅
+2. ~~Chain editor UI~~ ✅
+3. ~~Outputs~~ ✅
+4. ~~OBS~~ ✅
+5. ~~VRChat OSC~~ ✅
+6. ~~Local API~~ ✅
 7. YouTube official API
 8. Release 0.3.0
 

@@ -9,7 +9,7 @@ Design: [docs/stream/desktop-blueprint.md](../../docs/stream/desktop-blueprint.m
 | Hostile chat / gift / OSC payloads | `Event::new` and `bys_osc::decode` validate size, type and content; malformed input is an error, never a panic |
 | Chain "bombs" in imported chains | Planner caps: 1000 actions, 10 minutes, repeat ≤ 100, nesting ≤ 16; conditions ≤ 256 parts |
 | Viewers driving physical devices | Safety governor: physical outputs start disabled and owner-only; electrical outputs owner-only; caps on level, duration, spacing and rate; emergency stop |
-| A web page probing localhost | Local API binds to loopback, needs a bearer token, no CORS, Host header check (Phase 3) |
+| A web page probing localhost | Local API (off by default) binds to loopback, needs a bearer token, refuses `Origin`, no CORS, Host header check, 8 KiB bodies, 30 runs/min; runs still pass the governor |
 | A malicious local process | Same token requirement; secrets only in the OS keychain |
 | TikTok's unofficial protocol changes or a hostile signing service | Isolated adapter, fails closed, sends no credentials, off by default |
 | Tampered updates and dependencies | Signed releases with published SHA-256, `Cargo.lock` committed, `cargo audit` in CI, minimal dependencies |
