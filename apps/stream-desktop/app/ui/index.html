@@ -134,7 +134,7 @@
 				</div>
 				<div class="card">
 					<h2>VRChat live input</h2>
-					<p class="muted">Rules for avatar parameters and contacts (needs VRChat input on). A <b>trigger</b> rule fires "VRChat input rule" automations when it crosses its threshold; a <b>follow</b> rule mirrors the level to an output such as <code>vrchat.param:Name</code>. Both are checked by the safety governor as viewer actions.</p>
+					<p class="muted">Rules for avatar parameters and contacts (needs VRChat input on). A <b>trigger</b> rule fires "VRChat input rule" automations when it crosses its threshold; a <b>follow</b> rule mirrors the level to an output such as <code>vrchat.param:Name</code>. Both are checked by the safety governor as viewer actions. Add <code>"avatars": ["avtr_…"]</code> to a rule to use it only on those avatars (the console shows the current avatar ID).</p>
 					<textarea id="inputs-json" class="json" rows="8" spellcheck="false"></textarea>
 					<button class="btn small" id="inputs-save" type="button">Save input rules</button>
 				</div>

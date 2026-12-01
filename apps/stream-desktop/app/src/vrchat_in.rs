@@ -186,11 +186,11 @@ pub fn save_rules(path: &Path, json: &str) -> Result<usize, String> {
 
 /// Run the rules for one changed parameter: triggers become `osc_input` events (audience origin,
 /// since other players can touch contacts), follow levels go to the governor-checked output.
-fn run_rules(values: &BTreeMap<String, f32>, changed: &str) {
+fn run_rules(values: &BTreeMap<String, f32>, changed: &str, avatar: &str) {
     let signals = match RULES.lock() {
         Ok(mut r) => {
             let (rules, state) = &mut *r;
-            state.step(rules, values, changed)
+            state.step(rules, values, changed, avatar)
         }
         Err(_) => return,
     };
@@ -269,9 +269,9 @@ pub fn spawn(state: Arc<Mutex<AvatarState>>, mode: impl Fn() -> Option<bool> + S
                     let changed = state
                         .lock()
                         .ok()
-                        .and_then(|mut s| apply(&mut s, packet, load_avatar).map(|c| (c, s.values.clone())));
-                    if let Some((name, values)) = changed {
-                        run_rules(&values, &name);
+                        .and_then(|mut s| apply(&mut s, packet, load_avatar).map(|c| (c, s.values.clone(), s.avatar_id.clone())));
+                    if let Some((name, values, avatar)) = changed {
+                        run_rules(&values, &name, &avatar);
                     }
                 }
             }

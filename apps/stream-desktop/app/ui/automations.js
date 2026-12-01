@@ -201,7 +201,7 @@
 	);
 
 	// Live input rules: edited as JSON, validated in Rust.
-	const EXAMPLE = { schema: 1, rules: [{ id: "head-pat", enabled: false, include: ["Contact_Head*"], exclude: [], deadzone: 0.1, scale: 1, smoothing: 0, mode: { trigger: { threshold: 0.5, rearm: 0.2 } } }] };
+	const EXAMPLE = { schema: 1, rules: [{ id: "head-pat", enabled: false, include: ["Contact_Head*"], exclude: [], deadzone: 0.1, scale: 1, smoothing: 0, mode: { trigger: { threshold: 0.5, rearm: 0.2 } }, avatars: [] }] };
 	async function loadInputs() {
 		const json = JSON.parse(await invoke("inputs_get"));
 		$("inputs-json").value = JSON.stringify(json.rules.length ? json : EXAMPLE, null, 2);

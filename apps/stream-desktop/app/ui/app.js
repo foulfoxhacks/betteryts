@@ -314,6 +314,7 @@ async function refreshVr() {
 	try {
 		const a = await invoke("vrchat_avatar");
 		$("vr-state").textContent = a.listening ? `VRChat input: ${a.avatarName || (a.avatarId ? "avatar" : "listening")}` : "VRChat input: off";
+		$("vr-state").title = a.avatarId || "";
 		const writable = a.parameters.filter((p) => p.writable).length;
 		const detail = a.avatarId ? `${a.parameters.length} parameters, ${writable} settable` : a.listening ? "Change avatar in VRChat to load its parameters" : "";
 		$("vr-info").textContent = a.error || [a.oscquery, detail].filter(Boolean).join(" · ");

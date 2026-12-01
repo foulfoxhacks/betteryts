@@ -40,6 +40,9 @@ pub struct InputRule {
     /// 0 = raw, 0.9 = heavy smoothing (exponential moving average).
     pub smoothing: f32,
     pub mode: Mode,
+    /// Per-avatar layouts: the avatar IDs this rule is for (empty = every avatar).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub avatars: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -62,6 +65,8 @@ impl InputRule {
             && !self.include.is_empty()
             && self.include.len() + self.exclude.len() <= MAX_PATTERNS
             && self.include.iter().chain(&self.exclude).all(|p| !p.is_empty() && p.len() <= 128)
+            && self.avatars.len() <= MAX_PATTERNS
+            && self.avatars.iter().all(|a| !a.is_empty() && a.len() <= 64)
             && unit(self.deadzone)
             && self.deadzone < 1.0
             && self.scale.is_finite()
@@ -110,9 +115,11 @@ impl InputState {
     }
 
     /// Process the current parameter values (call after each update) and return the signals.
-    pub fn step(&mut self, rules: &[InputRule], values: &BTreeMap<String, f32>, changed: &str) -> Vec<Signal> {
+    /// `avatar` is the current avatar ID ("" when unknown): rules for other avatars are skipped.
+    pub fn step(&mut self, rules: &[InputRule], values: &BTreeMap<String, f32>, changed: &str, avatar: &str) -> Vec<Signal> {
         let mut out = Vec::new();
-        for r in rules.iter().filter(|r| r.enabled && r.watches(changed)) {
+        let for_avatar = |r: &InputRule| r.avatars.is_empty() || r.avatars.iter().any(|a| a == avatar);
+        for r in rules.iter().filter(|r| r.enabled && for_avatar(r) && r.watches(changed)) {
             let target = r.shaped(values);
             let s = self.smooth.entry(r.id.clone()).or_insert(0.0);
             *s = *s * r.smoothing + target * (1.0 - r.smoothing);
@@ -159,6 +166,7 @@ mod tests {
             scale: 1.0,
             smoothing: 0.0,
             mode,
+            avatars: vec![],
         }
     }
 
@@ -171,7 +179,7 @@ mod tests {
         let mut v = BTreeMap::new();
         let mut feed = |name: &str, x: f32| {
             v.insert(name.to_owned(), x);
-            st.step(std::slice::from_ref(&r), &v, name)
+            st.step(std::slice::from_ref(&r), &v, name, "")
         };
         assert!(feed("Touch_Foot", 1.0).is_empty(), "excluded");
         assert!(feed("Touch_Head", 0.05).is_empty(), "deadzone");
@@ -191,13 +199,13 @@ mod tests {
         r.smoothing = 0.5;
         let mut st = InputState::default();
         let mut v = BTreeMap::from([("Touch_Hand".to_owned(), 1.0f32)]);
-        let first = st.step(std::slice::from_ref(&r), &v, "Touch_Hand");
+        let first = st.step(std::slice::from_ref(&r), &v, "Touch_Hand", "");
         assert!(
             matches!(first.as_slice(), [Signal::Level { value, .. }] if (*value - 0.5).abs() < 1e-6),
             "smoothed halfway"
         );
         v.insert("Touch_Hand".into(), 0.52);
-        assert_eq!(st.step(std::slice::from_ref(&r), &v, "Touch_Hand").len(), 0, "change below step");
+        assert_eq!(st.step(std::slice::from_ref(&r), &v, "Touch_Hand", "").len(), 0, "change below step");
     }
 
     #[test]
@@ -207,5 +215,15 @@ mod tests {
         r.mode = Mode::Trigger { threshold: 0.5, rearm: 0.2 };
         r.scale = f32::NAN;
         assert!(r.validate().is_err());
+    }
+
+    #[test]
+    fn per_avatar_rules() {
+        let mut r = rule(Mode::Trigger { threshold: 0.5, rearm: 0.2 });
+        r.avatars = vec!["avtr_fox".into()];
+        let v = BTreeMap::from([("Touch_Head".to_owned(), 1.0f32)]);
+        let mut st = InputState::default();
+        assert!(st.step(std::slice::from_ref(&r), &v, "Touch_Head", "avtr_cat").is_empty(), "other avatar");
+        assert_eq!(st.step(std::slice::from_ref(&r), &v, "Touch_Head", "avtr_fox").len(), 1);
     }
 }
