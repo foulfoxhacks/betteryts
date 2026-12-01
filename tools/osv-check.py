@@ -16,7 +16,7 @@ ACCEPTED = {
     "RUSTSEC-2026-0370": "zvariant unmaintained (notice); transitive",
     "RUSTSEC-2026-0371": "zbus_names unmaintained (notice); transitive",
     "RUSTSEC-2026-0372": "zvariant_derive unmaintained (notice); transitive",
-    "GHSA-37g9-w4hg-h9qr": "ws < 8.23.0 pong-flood DoS (2026-11-30). PearConnect's runtime ws is on 8.23.1; the remaining ws 8.21.0 copies are exact pins inside Cloudflare dev tooling (miniflare, cf-vite) used only for local dev servers and tests. Re-check when those tools update",
+    "GHSA-37g9-w4hg-h9qr": "ws < 8.23.0 pong-flood DoS (2026-11-30). PearConnect's runtime ws and the root and youtube-chat Workers' dev tooling are on 8.23.1 (npm overrides). The remaining ws 8.21.0 copies are exact pins inside Cloudflare dev tooling (miniflare, cf-vite) in the legacy PearConnect relay/website, used only for local dev servers. Re-check when those tools update",
 }
 
 found = {}  # (ecosystem, name, version) -> set of lockfiles
