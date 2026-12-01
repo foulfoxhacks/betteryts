@@ -18,6 +18,7 @@ mod streamerbot;
 mod tikfinity;
 mod twitch;
 mod vrchat;
+mod vrchat_in;
 mod youtube;
 
 use bys_store::{Profile, Secret, Secrets, Settings};
@@ -38,6 +39,7 @@ struct AppState {
     streamerbot: Arc<Mutex<streamerbot::SbStatus>>,
     api_token: Arc<Mutex<String>>,
     youtube: Arc<youtube::Shared>,
+    avatar: Arc<Mutex<vrchat_in::AvatarState>>,
 }
 
 type Res<T> = Result<T, String>;
@@ -468,6 +470,20 @@ fn set_output_limits(state: tauri::State<'_, AppState>, output: String, limits: 
     Ok(())
 }
 
+/// The current VRChat avatar and its parameters (needs VRChat input on).
+#[tauri::command]
+fn vrchat_avatar(state: tauri::State<'_, AppState>) -> Res<vrchat_in::AvatarState> {
+    state.avatar.lock().map(|a| a.clone()).map_err(|_| "VRChat input unavailable".to_owned())
+}
+
+#[tauri::command]
+fn set_vrchat_input(state: tauri::State<'_, AppState>, enabled: bool) -> Res<Settings> {
+    let mut s = lock(&state)?;
+    s.vrchat_input = enabled;
+    save(&state, &s)?;
+    Ok(s.clone())
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .setup(|app| {
@@ -545,6 +561,9 @@ fn main() {
                 presence: presence.clone(),
             });
             youtube::spawn(youtube.clone());
+            let avatar = Arc::new(Mutex::new(vrchat_in::AvatarState::default()));
+            let vr_settings = settings.clone();
+            vrchat_in::spawn(avatar.clone(), move || vr_settings.lock().is_ok_and(|s| s.vrchat_input));
             let sb_status = Arc::new(Mutex::new(streamerbot::SbStatus::default()));
             streamerbot::spawn(settings.clone(), secrets.clone(), sb_status.clone());
             let tikfinity_status = Arc::new(Mutex::new(tikfinity::TikFinityStatus::default()));
@@ -584,6 +603,7 @@ fn main() {
                 streamerbot: sb_status,
                 api_token,
                 youtube,
+                avatar,
             });
             Ok(())
         })
@@ -623,7 +643,9 @@ fn main() {
             youtube_disconnect,
             emergency_stop,
             output_limits,
-            set_output_limits
+            set_output_limits,
+            vrchat_avatar,
+            set_vrchat_input
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

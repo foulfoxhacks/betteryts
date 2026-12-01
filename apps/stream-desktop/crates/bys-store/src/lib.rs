@@ -214,6 +214,8 @@ pub struct Settings {
     pub streamerbot: StreamerBotSettings,
     /// Local API for scripts and tools on this computer (loopback, bearer token; off by default).
     pub local_api: bool,
+    /// Listen for VRChat's OSC output (avatar changes, parameter values) on 127.0.0.1:9001.
+    pub vrchat_input: bool,
     /// Owner overrides of automation output limits, by output name.
     pub output_limits: std::collections::BTreeMap<String, OutputLimitSettings>,
     /// Which request types the Get Live toggles accept.
@@ -237,6 +239,7 @@ impl Default for Settings {
             obs: ObsSettings::default(),
             streamerbot: StreamerBotSettings::default(),
             local_api: false,
+            vrchat_input: false,
             output_limits: Default::default(),
             accept_songs: true,
             accept_videos: false,

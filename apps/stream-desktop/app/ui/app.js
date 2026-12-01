@@ -54,6 +54,7 @@ function showProfile() {
 	$("t-sb").checked = !!settings.streamerbot?.enabled;
 	$("t-obs").checked = !!settings.obs?.enabled;
 	$("t-api").checked = !!settings.localApi;
+	$("t-vr").checked = !!settings.vrchatInput;
 	if (settings.youtube?.clientId && !$("yt-id").value) $("yt-id").value = settings.youtube.clientId;
 	$("t-replies").checked = !!settings.twitch?.replies;
 }
@@ -307,6 +308,24 @@ $("estop-btn").addEventListener("click", () =>
 );
 invoke("emergency_stop", {}).then(showStop, () => {});
 
+// ---- VRChat input ----
+async function refreshVr() {
+	try {
+		const a = await invoke("vrchat_avatar");
+		$("vr-state").textContent = a.listening ? `VRChat input: ${a.avatarName || (a.avatarId ? "avatar" : "listening")}` : "VRChat input: off";
+		const writable = a.parameters.filter((p) => p.writable).length;
+		$("vr-info").textContent = a.error || (a.avatarId ? `${a.parameters.length} parameters, ${writable} settable` : a.listening ? "Change avatar in VRChat to load its parameters" : "");
+	} catch {
+		/* keep the last status */
+	}
+}
+$("t-vr").addEventListener("change", (e) =>
+	run(async () => {
+		settings = await invoke("set_vrchat_input", { enabled: e.target.checked });
+		refreshVr();
+	}),
+);
+
 // ---- Local API ----
 $("t-api").addEventListener("change", (e) =>
 	run(async () => {
@@ -402,6 +421,7 @@ function startPolling() {
 	refresh();
 	refreshPlayer();
 	refreshTwitch();
+	refreshVr();
 	refreshYouTube();
 	refreshTikTok();
 	refreshSb();
@@ -410,6 +430,7 @@ function startPolling() {
 		refresh();
 		refreshPlayer();
 		refreshTwitch();
+	refreshVr();
 	refreshYouTube();
 		refreshTikTok();
 		refreshSb();

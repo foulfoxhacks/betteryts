@@ -1,0 +1,208 @@
+//! VRChat OSC input (off by default): listens on `127.0.0.1:9001`, where VRChat sends avatar
+//! changes and parameter values. On `/avatar/change` it reads that avatar's OSC config file, which
+//! VRChat writes under `%USERPROFILE%\AppData\LocalLow\VRChat\VRChat\OSC\usr_*\Avatars\`, so the
+//! console knows the current avatar and its parameters with their types. Only one app can own
+//! port 9001; if another OSC tool has it, the status says so.
+
+use bys_osc::{Arg, decode};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::net::UdpSocket;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub const LISTEN: &str = "127.0.0.1:9001";
+const MAX_CONFIG: u64 = 1024 * 1024;
+const MAX_VALUES: usize = 512;
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Param {
+    pub name: String,
+    /// "Bool", "Int" or "Float".
+    pub kind: String,
+    /// VRChat accepts input for it (we can set it).
+    pub writable: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AvatarState {
+    pub listening: bool,
+    pub error: Option<String>,
+    pub avatar_id: String,
+    pub avatar_name: String,
+    pub parameters: Vec<Param>,
+    /// Latest value of each parameter VRChat reported (numbers; bools as 0/1).
+    pub values: BTreeMap<String, f32>,
+}
+
+/// VRChat avatar IDs: `avtr_` + a UUID. Anything else is ignored (also guards the file path).
+pub fn valid_avatar_id(id: &str) -> bool {
+    id.len() == 41 && id.starts_with("avtr_") && id.bytes().skip(5).all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+/// (avatar name, parameters) from an avatar OSC config file.
+pub fn parse_config(json: &str) -> Result<(String, Vec<Param>), String> {
+    let v: Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).map_err(|_| "the avatar OSC file is invalid".to_owned())?;
+    let name = v.get("name").and_then(Value::as_str).unwrap_or("").chars().take(100).collect();
+    let params = v
+        .get("parameters")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(MAX_VALUES)
+        .filter_map(|p| {
+            let name = p.get("name")?.as_str()?;
+            let io = p.get("input").or_else(|| p.get("output"))?;
+            let kind = io.get("type")?.as_str()?;
+            (name.len() <= 128 && ["Bool", "Int", "Float"].contains(&kind)).then(|| Param {
+                name: name.to_owned(),
+                kind: kind.to_owned(),
+                writable: p.get("input").is_some(),
+            })
+        })
+        .collect();
+    Ok((name, params))
+}
+
+fn config_path(avatar: &str) -> Option<PathBuf> {
+    let osc = PathBuf::from(std::env::var_os("USERPROFILE")?).join(r"AppData\LocalLow\VRChat\VRChat\OSC");
+    std::fs::read_dir(osc)
+        .ok()?
+        .flatten()
+        .filter(|d| d.file_name().to_string_lossy().starts_with("usr_"))
+        .map(|d| d.path().join("Avatars").join(format!("{avatar}.json")))
+        .find(|p| p.is_file())
+}
+
+fn load_avatar(id: &str) -> Result<(String, Vec<Param>), String> {
+    let path = config_path(id).ok_or("no OSC file for this avatar yet (VRChat writes it when OSC is on)")?;
+    if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > MAX_CONFIG {
+        return Err("the avatar OSC file is too large".into());
+    }
+    parse_config(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+}
+
+/// Apply one incoming OSC message to the state.
+pub fn apply(state: &mut AvatarState, packet: &[u8], load: impl Fn(&str) -> Result<(String, Vec<Param>), String>) {
+    let Ok(msg) = decode(packet) else { return };
+    if msg.address == "/avatar/change" {
+        let Some(Arg::Str(id)) = msg.args.first() else { return };
+        if !valid_avatar_id(id) || *id == state.avatar_id {
+            return;
+        }
+        state.avatar_id = id.clone();
+        state.values.clear();
+        (state.avatar_name, state.parameters, state.error) = match load(id) {
+            Ok((name, params)) => (name, params, None),
+            Err(e) => (String::new(), Vec::new(), Some(e)),
+        };
+    } else if let Some(name) = msg.address.strip_prefix("/avatar/parameters/") {
+        let value = match msg.args.first() {
+            Some(Arg::Bool(b)) => f32::from(u8::from(*b)),
+            Some(Arg::Int(i)) => *i as f32,
+            Some(Arg::Float(f)) => *f,
+            _ => return,
+        };
+        if state.values.len() < MAX_VALUES || state.values.contains_key(name) {
+            state.values.insert(name.to_owned(), value);
+        }
+    }
+}
+
+/// Listen while `enabled()`; the socket is closed when it's turned off.
+pub fn spawn(state: Arc<Mutex<AvatarState>>, enabled: impl Fn() -> bool + Send + 'static) {
+    let set = move |f: &dyn Fn(&mut AvatarState)| {
+        if let Ok(mut s) = state.lock() {
+            f(&mut s);
+        }
+    };
+    let started = std::thread::Builder::new().name("bys-vrchat-in".into()).spawn(move || {
+        loop {
+            if !enabled() {
+                set(&|s| s.listening = false);
+                std::thread::sleep(Duration::from_secs(2));
+                continue;
+            }
+            let sock = match UdpSocket::bind(LISTEN).and_then(|s| s.set_read_timeout(Some(Duration::from_secs(1))).map(|()| s)) {
+                Ok(s) => s,
+                Err(e) => {
+                    let msg = format!("port 9001 is busy (another OSC app?): {e}");
+                    set(&|s| (s.listening, s.error) = (false, Some(msg.clone())));
+                    std::thread::sleep(Duration::from_secs(10));
+                    continue;
+                }
+            };
+            set(&|s| (s.listening, s.error) = (true, None));
+            let mut buf = [0u8; 4096];
+            while enabled() {
+                if let Ok((n, from)) = sock.recv_from(&mut buf)
+                    && from.ip().is_loopback()
+                {
+                    let packet = buf.get(..n).unwrap_or_default();
+                    set(&|s| apply(s, packet, load_avatar));
+                }
+            }
+        }
+    });
+    if let Err(e) = started {
+        eprintln!("BetterYTS Stream: VRChat input could not start: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use bys_osc::Message;
+
+    const AV: &str = "avtr_0123abcd-0123-4567-89ab-0123456789ab";
+
+    #[test]
+    fn avatar_ids_and_config() {
+        assert!(valid_avatar_id(AV));
+        assert!(!valid_avatar_id("avtr_../../../../etc/passwd/xxxxxxxxxxxxxx"));
+        let json = "\u{feff}{\"id\":\"x\",\"name\":\"Fox\",\"parameters\":[{\"name\":\"Ears\",\"input\":{\"address\":\"/avatar/parameters/Ears\",\"type\":\"Bool\"},\"output\":{\"type\":\"Bool\"}},{\"name\":\"AngularY\",\"output\":{\"type\":\"Float\"}},{\"name\":\"Odd\",\"input\":{\"type\":\"String\"}}]}";
+        let (name, params) = parse_config(json).unwrap();
+        assert_eq!(name, "Fox");
+        assert_eq!(
+            params,
+            vec![
+                Param {
+                    name: "Ears".into(),
+                    kind: "Bool".into(),
+                    writable: true
+                },
+                Param {
+                    name: "AngularY".into(),
+                    kind: "Float".into(),
+                    writable: false
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn messages_update_the_state() {
+        let mut s = AvatarState::default();
+        let load = |_: &str| Ok(("Fox".to_owned(), vec![Param::default()]));
+        let pkt = |addr: &str, arg: Arg| Message::new(addr, vec![arg]).unwrap().encode();
+        apply(&mut s, &pkt("/avatar/parameters/Ears", Arg::Bool(true)), load);
+        apply(&mut s, &pkt("/avatar/change", Arg::Str(AV.into())), load);
+        assert_eq!(
+            (s.avatar_name.as_str(), s.parameters.len(), s.values.len()),
+            ("Fox", 1, 0),
+            "values reset on avatar change"
+        );
+        apply(&mut s, &pkt("/avatar/parameters/Ears", Arg::Bool(true)), load);
+        apply(&mut s, &pkt("/avatar/parameters/Tail", Arg::Float(0.5)), load);
+        assert_eq!(s.values.get("Ears"), Some(&1.0));
+        assert_eq!(s.values.get("Tail"), Some(&0.5));
+        apply(&mut s, &pkt("/avatar/change", Arg::Str("not-an-avatar".into())), |_| Err("x".into()));
+        assert_eq!(s.avatar_id, AV);
+        apply(&mut s, b"garbage!", load);
+    }
+}
