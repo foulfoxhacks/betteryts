@@ -75,9 +75,13 @@ jobs:
           sha=$(sha256sum "$deb" | cut -d' ' -f1)
           mkdir -p fp && cp "$deb" fp/app.deb
           python3 -I ../../tools/flatpak-manifest.py "$VERSION" "$sha" --local app.deb > fp/test.yml
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder
+          # elfutils: flatpak-builder strips binaries with eu-strip.
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak-builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse fp/build fp/test.yml
+          # The app must find every library (WebKitGTK 4.1 etc.) in the runtime, or the Flatpak can't start.
+          missing=$(flatpak-builder --run fp/build fp/test.yml ldd /app/bin/betteryts-stream | grep 'not found' || true)
+          if [ -n "$missing" ]; then echo "Missing in the Flatpak runtime:"; echo "$missing"; exit 1; fi
           m=dev.foulfoxhacks.betteryts.stream.flatpak.yml
           python3 -I ../../tools/flatpak-manifest.py "$VERSION" "$sha" > "out/$m"
           (cd out && sha256sum "$m" > "$m.sha256")

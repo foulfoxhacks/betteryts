@@ -3,7 +3,7 @@
 # filled in there.
 app-id: dev.foulfoxhacks.betteryts.stream
 runtime: org.gnome.Platform
-runtime-version: '48'
+runtime-version: '50' # GNOME 48 is end-of-life (2026-03-24); 50 is supported until ~2027-03
 sdk: org.gnome.Sdk
 command: betteryts-stream
 finish-args:
