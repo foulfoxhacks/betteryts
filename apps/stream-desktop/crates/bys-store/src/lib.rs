@@ -197,6 +197,24 @@ impl Default for OutputLimitSettings {
     }
 }
 
+/// Haptics (blueprint §8): hidden and unusable until the owner confirms they are an adult and
+/// control the device. The `intiface` output itself still starts disabled in the safety limits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct HapticsSettings {
+    pub consent: bool,
+    pub intiface_url: String,
+}
+
+impl Default for HapticsSettings {
+    fn default() -> Self {
+        HapticsSettings {
+            consent: false,
+            intiface_url: "ws://127.0.0.1:12345".into(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -216,6 +234,7 @@ pub struct Settings {
     pub local_api: bool,
     /// Listen for VRChat's OSC output (avatar changes, parameter values) on 127.0.0.1:9001.
     pub vrchat_input: bool,
+    pub haptics: HapticsSettings,
     /// Owner overrides of automation output limits, by output name.
     pub output_limits: std::collections::BTreeMap<String, OutputLimitSettings>,
     /// Which request types the Get Live toggles accept.
@@ -240,6 +259,7 @@ impl Default for Settings {
             streamerbot: StreamerBotSettings::default(),
             local_api: false,
             vrchat_input: false,
+            haptics: HapticsSettings::default(),
             output_limits: Default::default(),
             accept_songs: true,
             accept_videos: false,

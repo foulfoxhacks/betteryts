@@ -121,6 +121,21 @@
 					<button class="btn small" id="inputs-save" type="button">Save input rules</button>
 				</div>
 				<div class="card">
+					<h2>Haptics (adults only)</h2>
+					<div id="haptics-gate">
+						<p class="muted">Haptic devices connect through Intiface Central on this computer. They stay off until you confirm both points below; even then the <code>intiface</code> output starts disabled in Safety limits, viewers can't trigger it unless you allow that, and the emergency stop stops every device.</p>
+						<label><input type="checkbox" id="h-adult" /> I am an adult</label>
+						<label><input type="checkbox" id="h-control" /> I own and control the device I connect</label>
+						<button class="btn small" id="h-on" type="button">Turn on haptics</button>
+					</div>
+					<div id="haptics-on" hidden>
+						<p class="muted">Haptics are on. Pair devices in Intiface Central and start its server, then enable <code>intiface</code> in Safety limits. Automations send it levels only (imported chains with level steps).</p>
+						<label>Intiface address <input id="h-url" maxlength="64" /></label>
+						<button class="btn small" id="h-save" type="button">Save address</button>
+						<button class="btn small danger" id="h-off" type="button">Turn off haptics</button>
+					</div>
+				</div>
+				<div class="card">
 					<h2>Safety limits</h2>
 					<p class="muted">Only you can change these here. Automations, the local API and viewers can't raise them.</p>
 					<div id="limits"></div>

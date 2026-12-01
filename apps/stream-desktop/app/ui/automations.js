@@ -11,7 +11,7 @@
 	let steps = [];
 
 	// A chain the simple editor can show: only `do console text` and `delay` steps.
-	const WHERE = { console: "show", "overlay.alert": "alert", "twitch.chat": "say in chat", "obs.scene": "OBS scene", "obs.text": "OBS text", "vrchat.chatbox": "VRChat chatbox", "vrchat.param": "VRChat parameter" };
+	const WHERE = { console: "show", "overlay.alert": "alert", "twitch.chat": "say in chat", "obs.scene": "OBS scene", "obs.text": "OBS text", "vrchat.chatbox": "VRChat chatbox", "vrchat.param": "VRChat parameter", intiface: "haptics (Intiface)" };
 	const simple = (c) => c.steps.every((s) => s.delay || (s.do && WHERE[s.do.output] && s.do.command.text !== undefined));
 	const minAmount = (c) => (c.trigger.when && c.trigger.when.ge ? c.trigger.when.ge[1].const : 0);
 
@@ -139,6 +139,30 @@
 		}),
 	);
 
+	// Haptics consent gate (the Rust side enforces it; this only shows the right controls).
+	function showHaptics(s) {
+		const on = !!s.haptics?.consent;
+		$("haptics-gate").hidden = on;
+		$("haptics-on").hidden = !on;
+		$("h-url").value = s.haptics?.intifaceUrl || "";
+	}
+	const setHaptics = (adult, controlsDevice, url) =>
+		run(async () => {
+			const s = await invoke("set_haptics", { adult, controlsDevice, url });
+			showHaptics(s);
+			await loadLimits();
+			toast(s.haptics.consent ? "Haptics are on. Enable the intiface output in Safety limits when you're ready." : "Haptics are off and devices were told to stop.");
+		});
+	$("h-on").addEventListener("click", () => {
+		if (!$("h-adult").checked || !$("h-control").checked) return toast("Confirm both points to turn on haptics.");
+		setHaptics(true, true, null);
+	});
+	$("h-save").addEventListener("click", () => setHaptics(true, true, $("h-url").value));
+	$("h-off").addEventListener("click", () => {
+		$("h-adult").checked = $("h-control").checked = false;
+		setHaptics(false, false, null);
+	});
+
 	// Navigation between Get Live and Automations.
 	for (const a of document.querySelectorAll("[data-view]")) {
 		a.onclick = (e) => {
@@ -152,6 +176,7 @@
 				await load();
 				await loadLimits();
 				await loadInputs();
+				showHaptics(await invoke("get_settings"));
 			});
 		};
 	}

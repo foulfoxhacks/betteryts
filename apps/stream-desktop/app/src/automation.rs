@@ -35,7 +35,8 @@ fn now_ms() -> u64 {
 /// Outputs automation text can go to.
 /// `obs.scene` text = scene name; `obs.text` text = "Source name|text".
 /// `vrchat.chatbox` text = chatbox message; `vrchat.param` text = "Name=value".
-pub const OUTPUTS: [&str; 7] = [
+/// `intiface` = haptics (Level commands only; physical limits; needs the owner's consent).
+pub const OUTPUTS: [&str; 8] = [
     "console",
     "twitch.chat",
     "overlay.alert",
@@ -43,6 +44,7 @@ pub const OUTPUTS: [&str; 7] = [
     "obs.text",
     "vrchat.chatbox",
     "vrchat.param",
+    "intiface",
 ];
 
 /// Text actions (delay ms, output, text) from one event's accepted plans.
@@ -57,9 +59,16 @@ fn accepted_texts(outcomes: Vec<Outcome>) -> Vec<(u64, String, String)> {
         .into_iter()
         .filter_map(|o| if let Outcome::Accepted { plan, .. } = o { Some(plan) } else { None })
         .flat_map(|plan| plan.actions)
-        .filter_map(|p| match p.action.command {
-            Command::Text(t) if OUTPUTS.contains(&p.action.output.as_str()) => Some((p.at_ms, p.action.output, t.chars().take(200).collect())),
-            _ => None,
+        .filter_map(|p| {
+            let payload = match (p.action.output.as_str(), p.action.command) {
+                // Haptics only take governor-checked levels (never text, which could carry a level).
+                ("intiface", Command::Level { level, duration_ms }) => format!("{level}:{duration_ms}"),
+                ("intiface", Command::Stop) => "stop".into(),
+                ("intiface", _) => return None,
+                (o, Command::Text(t)) if OUTPUTS.contains(&o) => t.chars().take(200).collect(),
+                _ => return None,
+            };
+            Some((p.at_ms, p.action.output, payload))
         })
         .collect()
 }
@@ -121,6 +130,9 @@ pub fn current() -> Vec<Chain> {
 
 /// Built-in limits per output (digital outputs: enabled, bounded rate).
 pub fn default_limits(output: &str) -> OutputLimits {
+    if output == "intiface" {
+        return OutputLimits::physical_default();
+    }
     let max_per_minute = match output {
         "obs.scene" => 10,
         "twitch.chat" | "vrchat.chatbox" => 20,
@@ -168,23 +180,26 @@ pub fn limits_view(overrides: &BTreeMap<String, OutputLimitSettings>) -> Vec<(St
         .collect()
 }
 
-fn configure_all(g: &mut Governor, overrides: &BTreeMap<String, OutputLimitSettings>) {
+/// Physical outputs stay disabled without the owner's haptics consent, whatever the limits say.
+fn configure_all(g: &mut Governor, overrides: &BTreeMap<String, OutputLimitSettings>, consent: bool) {
     for o in OUTPUTS {
         let base = default_limits(o);
-        g.configure(o, overrides.get(o).map_or(base.clone(), |s| apply(base, s)));
+        let mut l = overrides.get(o).map_or(base.clone(), |s| apply(base, s));
+        l.enabled &= consent || !l.physical;
+        g.configure(o, l);
     }
 }
 
-fn governor(overrides: &BTreeMap<String, OutputLimitSettings>) -> Governor {
+fn governor(overrides: &BTreeMap<String, OutputLimitSettings>, consent: bool) -> Governor {
     let mut g = Governor::new();
-    configure_all(&mut g, overrides);
+    configure_all(&mut g, overrides, consent);
     g
 }
 
 /// Owner changed limits in the console: reconfigure the live governor (rate history is kept).
-pub fn set_limits(overrides: &BTreeMap<String, OutputLimitSettings>) {
+pub fn set_limits(overrides: &BTreeMap<String, OutputLimitSettings>, consent: bool) {
     if let Some(Ok(mut e)) = STATE.get().map(|s| s.engine.lock()) {
-        configure_all(&mut e.governor, overrides);
+        configure_all(&mut e.governor, overrides, consent);
     }
 }
 
@@ -192,10 +207,11 @@ pub fn init(
     presence: Arc<Mutex<PresenceInput>>,
     chains: Vec<Chain>,
     limits: &BTreeMap<String, OutputLimitSettings>,
+    consent: bool,
     chat: Sink,
     obs: Box<dyn Fn(bys_obs::ObsAction) + Send + Sync>,
 ) -> Result<(), String> {
-    let governor = governor(limits);
+    let governor = governor(limits, consent);
     let mut engine = Engine::new(governor);
     engine.set_chains(chains)?;
     let _ = STATE.set(State {
@@ -254,12 +270,24 @@ pub fn follow(target: &str, value: f32) {
     if !OUTPUTS.contains(&output) {
         return;
     }
+    // Haptics follow as 1 s levels (re-sent as the input moves); the governor checks level and rate.
+    let (command, text) = if output == "intiface" {
+        (
+            Command::Level {
+                level: value,
+                duration_ms: 1000,
+            },
+            format!("{value}:1000"),
+        )
+    } else {
+        (Command::Text(text.clone()), text)
+    };
     let plan = bys_core::chain::Plan {
         actions: vec![bys_core::chain::Planned {
             at_ms: 0,
             action: bys_core::chain::Action {
                 output: output.to_owned(),
-                command: Command::Text(text.clone()),
+                command,
             },
         }],
         length_ms: 0,
@@ -285,9 +313,23 @@ static STOP_GEN: AtomicU64 = AtomicU64::new(0);
 pub fn emergency_stop() {
     STOP_GEN.fetch_add(1, Ordering::SeqCst);
     crate::audit::owner(now_ms(), "emergency_stop");
+    stop_devices();
     if let Some(Ok(mut e)) = STATE.get().map(|s| s.engine.lock()) {
         e.governor.emergency_stop();
     }
+}
+
+/// Explicit stop to every haptic device (emergency stop, consent withdrawn).
+pub fn stop_devices() {
+    let url = crate::intiface::url();
+    if url.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Err(e) = crate::intiface::stop_all(&url) {
+            eprintln!("BetterYTS Stream: Intiface stop: {e}");
+        }
+    });
 }
 
 /// Manual re-arm after an emergency stop (owner only, from the console).
@@ -325,6 +367,18 @@ fn schedule(list: Vec<(u64, String, String)>, exec: Exec) {
 fn execute(output: String, text: String) {
     let Some(state) = STATE.get() else { return };
     match output.as_str() {
+        "intiface" => {
+            let url = crate::intiface::url();
+            let generation = STOP_GEN.load(Ordering::SeqCst);
+            let result = match text.split_once(':').map(|(l, d)| (l.parse::<f32>(), d.parse::<u32>())) {
+                _ if url.is_empty() => Err("haptics are off".to_owned()),
+                Some((Ok(level), Ok(ms))) => crate::intiface::vibrate(&url, level, ms, &|| STOP_GEN.load(Ordering::SeqCst) != generation),
+                _ => crate::intiface::stop_all(&url),
+            };
+            if let Err(e) = result {
+                eprintln!("BetterYTS Stream: Intiface: {e}");
+            }
+        }
         "twitch.chat" => (state.chat)(&text),
         "overlay.alert" => crate::overlay::set_alert(text),
         "obs.scene" => (state.obs)(bys_obs::ObsAction::Scene(text)),
@@ -518,12 +572,43 @@ mod tests {
                 ..Default::default()
             },
         );
-        let g = governor(&o);
+        let g = governor(&o, false);
         let scene = g.limits("obs.scene").unwrap();
         assert_eq!((scene.enabled, scene.max_per_minute, scene.max_level), (false, 600, 0.0), "bounded");
         assert_eq!(g.limits("console").unwrap().max_per_minute, 30, "others keep their defaults");
         let view = limits_view(&o);
         assert_eq!(view.len(), OUTPUTS.len());
         assert!(!view.iter().find(|(n, _)| n == "obs.scene").unwrap().1.enabled);
+    }
+
+    #[test]
+    fn haptics_need_consent_and_only_take_levels() {
+        let mut o = BTreeMap::new();
+        o.insert("intiface".to_owned(), OutputLimitSettings::default());
+        assert!(!governor(&o, false).limits("intiface").unwrap().enabled, "no consent, no haptics");
+        assert!(governor(&o, true).limits("intiface").unwrap().enabled);
+        assert!(!governor(&BTreeMap::new(), true).limits("intiface").unwrap().enabled, "off by default");
+        let plan = |command| Outcome::Accepted {
+            chain: "c".into(),
+            plan: bys_core::chain::Plan {
+                actions: vec![bys_core::chain::Planned {
+                    at_ms: 0,
+                    action: Action {
+                        output: "intiface".into(),
+                        command,
+                    },
+                }],
+                length_ms: 0,
+            },
+        };
+        assert_eq!(
+            accepted_texts(vec![plan(Command::Text("1:600000".into()))]),
+            vec![],
+            "text can't smuggle a level"
+        );
+        assert_eq!(
+            accepted_texts(vec![plan(Command::Level { level: 0.25, duration_ms: 500 })]),
+            vec![(0, "intiface".into(), "0.25:500".into())]
+        );
     }
 }

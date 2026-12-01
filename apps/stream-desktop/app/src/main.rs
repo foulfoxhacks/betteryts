@@ -10,6 +10,7 @@
 mod audit;
 mod automation;
 mod chat;
+mod intiface;
 mod local_api;
 mod overlay;
 mod playback;
@@ -466,7 +467,7 @@ fn set_output_limits(state: tauri::State<'_, AppState>, output: String, limits: 
     let mut s = lock(&state)?;
     s.output_limits.insert(output, limits);
     save(&state, &s)?;
-    automation::set_limits(&s.output_limits);
+    automation::set_limits(&s.output_limits, s.haptics.consent);
     Ok(())
 }
 
@@ -493,6 +494,27 @@ fn inputs_get() -> Res<String> {
 #[tauri::command]
 fn inputs_save(state: tauri::State<'_, AppState>, json: String) -> Res<usize> {
     vrchat_in::save_rules(&state.path.with_file_name("inputs.json"), &json)
+}
+
+/// Haptics consent (blueprint §8): both confirmations turn haptics on; anything else turns them
+/// off (and stops every device). The `intiface` output still starts disabled in the safety limits.
+#[tauri::command]
+fn set_haptics(state: tauri::State<'_, AppState>, adult: bool, controls_device: bool, url: Option<String>) -> Res<Settings> {
+    let mut s = lock(&state)?;
+    if let Some(u) = url.map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()) {
+        if u.len() > 64 || !(u.starts_with("ws://127.0.0.1:") || u.starts_with("ws://localhost:")) {
+            return Err("Intiface's address must be ws://127.0.0.1:port".into());
+        }
+        s.haptics.intiface_url = u;
+    }
+    if !(adult && controls_device) {
+        automation::stop_devices();
+    }
+    s.haptics.consent = adult && controls_device;
+    save(&state, &s)?;
+    intiface::set_url(if s.haptics.consent { &s.haptics.intiface_url } else { "" });
+    automation::set_limits(&s.output_limits, s.haptics.consent);
+    Ok(s.clone())
 }
 
 fn main() {
@@ -562,8 +584,16 @@ fn main() {
                     eprintln!("BetterYTS Stream: OBS: {e}");
                 }
             });
-            let limits = settings.lock().map(|s| s.output_limits.clone()).unwrap_or_default();
-            automation::init(presence.clone(), chains, &limits, Box::new(move |t: &str| twitch::reply(&chat_twitch, t)), obs)?;
+            let (limits, haptics) = settings.lock().map(|s| (s.output_limits.clone(), s.haptics.clone())).unwrap_or_default();
+            intiface::set_url(if haptics.consent { &haptics.intiface_url } else { "" });
+            automation::init(
+                presence.clone(),
+                chains,
+                &limits,
+                haptics.consent,
+                Box::new(move |t: &str| twitch::reply(&chat_twitch, t)),
+                obs,
+            )?;
             let youtube = Arc::new(youtube::Shared {
                 settings: settings.clone(),
                 path: path.clone(),
@@ -659,7 +689,8 @@ fn main() {
             vrchat_avatar,
             set_vrchat_input,
             inputs_get,
-            inputs_save
+            inputs_save,
+            set_haptics
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {
