@@ -2,15 +2,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { APK_PATH, manifest, PACKAGE, SIGNER_SHA256 } from "../src/lib/app-update.ts";
+import { APK_PATH, DOWNLOAD, manifest, PACKAGE, RELEASES, SIGNER_SHA256 } from "../src/lib/app-update.ts";
 
 const SHA = "a".repeat(64);
-function github(overrides: { sums?: string; info?: string; assets?: string[] } = {}) {
-	const assets = (overrides.assets ?? ["app-sideload-release.apk", "SHA256SUMS.txt", "BUILD-INFO.txt"]).map((name) => ({ name, size: name.endsWith(".apk") ? 15_000_000 : 200, browser_download_url: `https://github.com/dl/${name}` }));
-	return (async (url: string) => {
-		if (url.includes("/releases/latest")) return Response.json({ tag_name: "v0.10.0-build.30", body: "What's new\r\n\r\n\r\n- Sync", published_at: "2026-11-28T00:00:00Z", assets });
-		if (url.endsWith("SHA256SUMS.txt")) return new Response(overrides.sums ?? `${SHA}  app-sideload-release.apk\nffff  other.aab\n`);
-		if (url.endsWith("BUILD-INFO.txt")) return new Response(overrides.info ?? "Version: 0.10.0\nVersionCode: 1030\nBuild: 30\n");
+type Opts = { sums?: string; info?: string; apk?: boolean; api?: boolean };
+function github(o: Opts = {}, seen: { url: string; init?: RequestInit }[] = []) {
+	return (async (url: string, init?: RequestInit) => {
+		seen.push({ url, init });
+		if (url === RELEASES) return o.api === false ? new Response("rate limited", { status: 403 }) : Response.json({ body: "What's new\r\n\r\n\r\n- Sync", published_at: "2026-11-28T00:00:00Z" });
+		if (url === `${DOWNLOAD}/SHA256SUMS.txt`) return new Response(o.sums ?? `${SHA}  app-sideload-release.apk\nffff  other.aab\n`);
+		if (url === `${DOWNLOAD}/BUILD-INFO.txt`) return o.info === "" ? new Response("missing", { status: 404 }) : new Response(o.info ?? "Version: 0.10.0\nVersionCode: 1030\nBuild: 30\n");
+		if (url === `${DOWNLOAD}/app-sideload-release.apk`) return o.apk === false ? new Response("missing", { status: 404 }) : new Response(null, { headers: { "Content-Length": "15000000" } });
 		return new Response("missing", { status: 404 });
 	}) as typeof fetch;
 }
@@ -28,19 +30,24 @@ test("app update: manifest from the latest release", async () => {
 	});
 });
 
-test("app update: no manifest when a release lacks what the updater checks", async () => {
-	assert.equal(await manifest("https://x", github({ assets: ["app-sideload-release.apk", "SHA256SUMS.txt"] })), null, "no BUILD-INFO (no versionCode)");
-	assert.equal(await manifest("https://x", github({ sums: "nothing useful" })), null, "no hash for the APK");
-	assert.equal(await manifest("https://x", github({ info: "Version: 0.10.0\n" })), null, "older releases without VersionCode");
-	assert.equal(await manifest("https://x", github({ assets: ["app-play-release.aab"] })), null, "no sideload APK");
-	assert.equal(await manifest("https://x", (async () => new Response("rate limited", { status: 403 })) as typeof fetch), null, "GitHub unreachable");
+test("app update: works when GitHub's API is rate-limited (download links only)", async () => {
+	const m = await manifest("https://x", github({ api: false }));
+	assert.equal(m?.versionCode, 1030);
+	assert.equal(m?.notes, "BetterYTS Music 0.10.0");
+	assert.equal(m?.released, null);
 });
 
-test("app update: the release lookup is edge-cached (GitHub allows 60 unauthenticated calls an hour)", async () => {
-	let init: RequestInit | undefined;
-	await manifest("https://x", (async (url: string, i?: RequestInit) => {
-		if (url.includes("/releases/latest")) init = i;
-		return github()(url);
-	}) as typeof fetch);
-	assert.equal((init as { cf?: { cacheTtl?: number } } | undefined)?.cf?.cacheTtl, 600);
+test("app update: no manifest when a release lacks what the updater checks", async () => {
+	assert.equal(await manifest("https://x", github({ info: "" })), null, "no BUILD-INFO (no versionCode)");
+	assert.equal(await manifest("https://x", github({ sums: "nothing useful" })), null, "no hash for the APK");
+	assert.equal(await manifest("https://x", github({ info: "Version: 0.10.0\n" })), null, "older releases without VersionCode");
+	assert.equal(await manifest("https://x", github({ apk: false })), null, "no sideload APK");
+});
+
+test("app update: only successful GitHub answers are edge-cached", async () => {
+	const seen: { url: string; init?: RequestInit }[] = [];
+	await manifest("https://x", github({}, seen));
+	for (const { url, init } of seen) {
+		assert.deepEqual((init as { cf?: unknown } | undefined)?.cf, { cacheTtlByStatus: { "200-299": 600, "300-599": 0 } }, url);
+	}
 });

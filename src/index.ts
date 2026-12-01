@@ -371,11 +371,13 @@ async function vrcProTVPlaylist(url: URL, ctx: ExecutionContext): Promise<Respon
 /** BetterYTS Music's updater manifest, from the app's latest GitHub Release (src/lib/app-update.ts);
  * the static public/app/update.json is the fallback when GitHub can't be reached. */
 function appUpdate(origin: string, ctx: ExecutionContext): Promise<Response> {
-	return cached("app-update-v1", ctx, async () => {
+	return cached("app-update-v2", ctx, async () => {
 		const m = await appManifest(origin).catch(() => null);
 		if (m) return new Response(JSON.stringify(m, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } });
+		// The fallback is never cached, here or by browsers: a single failed lookup (GitHub busy, a
+		// release still uploading) used to pin the old version for hours.
 		const fallback = await env.ASSETS.fetch(new Request(new URL("/app/update.json", origin)));
-		return new Response(fallback.body, { status: fallback.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=120" } });
+		return new Response(fallback.body, { status: fallback.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 	});
 }
 
