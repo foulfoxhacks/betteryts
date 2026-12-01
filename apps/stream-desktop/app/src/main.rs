@@ -427,6 +427,17 @@ fn local_api_token(state: tauri::State<'_, AppState>, rotate: bool) -> Res<Strin
     Ok(token.clone())
 }
 
+/// Emergency stop (`on`) or manual re-arm; returns whether automations are stopped.
+#[tauri::command]
+fn emergency_stop(on: Option<bool>) -> bool {
+    match on {
+        Some(true) => automation::emergency_stop(),
+        Some(false) => automation::rearm(),
+        None => {}
+    }
+    automation::is_stopped()
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .setup(|app| {
@@ -511,6 +522,25 @@ fn main() {
                 status: tikfinity_status.clone(),
                 presence: presence.clone(),
             }));
+            // Tray: emergency stop is always one click away, even with the window hidden.
+            let stop = tauri::menu::MenuItem::with_id(app, "estop", "Emergency stop", true, None::<&str>)?;
+            let show = tauri::menu::MenuItem::with_id(app, "show", "Show BetterYTS Stream", true, None::<&str>)?;
+            let mut tray = tauri::tray::TrayIconBuilder::new()
+                .tooltip("BetterYTS Stream")
+                .menu(&tauri::menu::Menu::with_items(app, &[&stop, &show])?)
+                .on_menu_event(|app, ev| match ev.id().as_ref() {
+                    "estop" => automation::emergency_stop(),
+                    "show" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show().and_then(|()| w.set_focus());
+                        }
+                    }
+                    _ => {}
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
             app.manage(AppState {
                 settings,
                 path,
@@ -558,7 +588,8 @@ fn main() {
             local_api_token,
             youtube_connect,
             youtube_status,
-            youtube_disconnect
+            youtube_disconnect,
+            emergency_stop
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

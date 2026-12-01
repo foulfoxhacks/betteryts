@@ -291,6 +291,22 @@ $("obs-save").addEventListener("click", () =>
 	}),
 );
 
+// ---- Emergency stop ----
+function showStop(stopped) {
+	$("estop-state").textContent = stopped ? "Automations: STOPPED" : "Automations: armed";
+	$("estop-btn").textContent = stopped ? "Re-arm" : "Emergency stop";
+	$("estop-btn").className = stopped ? "btn small" : "btn small danger";
+	$("estop-btn").dataset.stopped = stopped ? "1" : "";
+}
+$("estop-btn").addEventListener("click", () =>
+	run(async () => {
+		const stopped = !!$("estop-btn").dataset.stopped;
+		showStop(await invoke("emergency_stop", { on: !stopped }));
+		toast(stopped ? "Automations re-armed." : "Emergency stop: every chain stopped. Re-arm to run them again.");
+	}),
+);
+invoke("emergency_stop", {}).then(showStop, () => {});
+
 // ---- Local API ----
 $("t-api").addEventListener("change", (e) =>
 	run(async () => {

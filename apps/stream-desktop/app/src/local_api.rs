@@ -8,6 +8,8 @@
 //! - `POST /v1/chains/{id}/run` with an optional JSON context `{"text", "amount", "fields"}`. The run
 //!   is an owner event (platform `local`, kind `external`) that goes through the chain's trigger,
 //!   cooldowns and the safety governor, plus a limit of 30 API runs per minute.
+//! - `POST /v1/stop`: emergency stop (for a Stream Deck button or hotkey tool). Re-arming is only
+//!   possible in the console.
 
 use bys_core::chain::Chain;
 use bys_core::event::{Event, EventKind, Platform, RawEvent, Value};
@@ -51,7 +53,15 @@ fn err(code: u16, msg: &str) -> (u16, String) {
 
 /// Status and JSON body for one request (pure apart from `run`, so it is testable without sockets).
 /// `runs` holds the times of recent API runs for the rate limit.
-pub fn respond(req: &Req, token: &str, chains: &[Chain], runs: &mut Vec<u64>, now: u64, run: impl FnOnce(&str, &Event) -> &'static str) -> (u16, String) {
+pub fn respond(
+    req: &Req,
+    token: &str,
+    chains: &[Chain],
+    runs: &mut Vec<u64>,
+    now: u64,
+    run: impl FnOnce(&str, &Event) -> &'static str,
+    stop: impl FnOnce(),
+) -> (u16, String) {
     if ![format!("127.0.0.1:{PORT}"), format!("localhost:{PORT}")].contains(&req.host) {
         return err(421, "wrong host");
     }
@@ -74,6 +84,10 @@ pub fn respond(req: &Req, token: &str, chains: &[Chain], runs: &mut Vec<u64>, no
                 .map(|c| json!({ "id": c.id, "name": c.name, "enabled": c.enabled }))
                 .collect();
             (200, json!({ "chains": list }).to_string())
+        }
+        ("POST", "/v1/stop") => {
+            stop();
+            (200, json!({ "status": "stopped" }).to_string())
         }
         ("POST", p) if p.starts_with("/v1/chains/") => {
             let Some(id) = p
@@ -173,7 +187,15 @@ fn handle(stream: TcpStream, token: &Mutex<String>, enabled: &dyn Fn() -> bool, 
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0);
-            respond(&req, &token, &crate::automation::current(), runs, now, crate::automation::run_chain)
+            respond(
+                &req,
+                &token,
+                &crate::automation::current(),
+                runs,
+                now,
+                crate::automation::run_chain,
+                crate::automation::emergency_stop,
+            )
         }
     };
     let mut out = stream;
@@ -228,7 +250,7 @@ mod tests {
     #[test]
     fn auth_host_origin_and_routes() {
         let (t, c, mut runs) = ("a".repeat(64), chains(), Vec::new());
-        let mut call = |r: &Req| respond(r, &t, &c, &mut runs, 0, |_, _| "accepted");
+        let mut call = |r: &Req| respond(r, &t, &c, &mut runs, 0, |_, _| "accepted", || ());
         assert_eq!(call(&req("GET", "/v1/info", &"a".repeat(64), "")).0, 200);
         assert_eq!(call(&req("GET", "/v1/info", "", "")).0, 401);
         assert_eq!(call(&req("GET", "/v1/info", &"b".repeat(64), "")).0, 401);
@@ -244,10 +266,11 @@ mod tests {
             body.contains("\"hook\"") && !body.contains("\"gift\""),
             "only external hooks are listed: {body}"
         );
+        assert_eq!(call(&req("POST", "/v1/stop", &"a".repeat(64), "")).0, 200);
         assert_eq!(call(&req("DELETE", "/v1/info", &"a".repeat(64), "")).0, 405);
         assert_eq!(call(&req("POST", "/v1/chains//run", &"a".repeat(64), "")).0, 404);
         assert_eq!(
-            respond(&req("GET", "/v1/info", "", ""), "", &c, &mut Vec::new(), 0, |_, _| "accepted").0,
+            respond(&req("GET", "/v1/info", "", ""), "", &c, &mut Vec::new(), 0, |_, _| "accepted", || ()).0,
             401,
             "empty token never matches"
         );
@@ -257,15 +280,23 @@ mod tests {
     fn runs_build_a_local_external_event_and_are_rate_limited() {
         let (t, c, mut runs) = ("k".repeat(64), chains(), Vec::new());
         let r = req("POST", "/v1/chains/hook/run", &t, r#"{"text":"hi","amount":5,"fields":{"level":3,"name":"x"}}"#);
-        let (code, body) = respond(&r, &t, &c, &mut runs, 1_000, |id, ev| {
-            assert_eq!(
-                (id, ev.platform, ev.kind, ev.text.as_str(), ev.amount),
-                ("hook", Platform::Local, EventKind::External, "hi", 5.0)
-            );
-            assert_eq!(ev.fields.get("level"), Some(&Value::Int(3)));
-            assert!(ev.is_owner_origin());
-            "accepted"
-        });
+        let (code, body) = respond(
+            &r,
+            &t,
+            &c,
+            &mut runs,
+            1_000,
+            |id, ev| {
+                assert_eq!(
+                    (id, ev.platform, ev.kind, ev.text.as_str(), ev.amount),
+                    ("hook", Platform::Local, EventKind::External, "hi", 5.0)
+                );
+                assert_eq!(ev.fields.get("level"), Some(&Value::Int(3)));
+                assert!(ev.is_owner_origin());
+                "accepted"
+            },
+            || (),
+        );
         assert_eq!((code, body.as_str()), (202, r#"{"status":"accepted"}"#));
         assert_eq!(
             respond(
@@ -274,7 +305,8 @@ mod tests {
                 &c,
                 &mut runs,
                 1_000,
-                |_, _| "accepted"
+                |_, _| "accepted",
+                || (),
             )
             .0,
             400,
@@ -287,24 +319,25 @@ mod tests {
                 &c,
                 &mut runs,
                 1_000,
-                |_, _| "accepted"
+                |_, _| "accepted",
+                || (),
             )
             .0,
             400
         );
         assert_eq!(
-            respond(&req("POST", "/v1/chains/nope/run", &t, ""), &t, &c, &mut runs, 1_000, |_, _| "no_match").0,
+            respond(&req("POST", "/v1/chains/nope/run", &t, ""), &t, &c, &mut runs, 1_000, |_, _| "no_match", || ()).0,
             404
         );
         for _ in 0..RUNS_PER_MINUTE {
-            respond(&req("POST", "/v1/chains/hook/run", &t, ""), &t, &c, &mut runs, 2_000, |_, _| "accepted");
+            respond(&req("POST", "/v1/chains/hook/run", &t, ""), &t, &c, &mut runs, 2_000, |_, _| "accepted", || ());
         }
         assert_eq!(
-            respond(&req("POST", "/v1/chains/hook/run", &t, ""), &t, &c, &mut runs, 2_000, |_, _| "accepted").0,
+            respond(&req("POST", "/v1/chains/hook/run", &t, ""), &t, &c, &mut runs, 2_000, |_, _| "accepted", || ()).0,
             429
         );
         assert_eq!(
-            respond(&req("POST", "/v1/chains/hook/run", &t, ""), &t, &c, &mut runs, 70_000, |_, _| "accepted").0,
+            respond(&req("POST", "/v1/chains/hook/run", &t, ""), &t, &c, &mut runs, 70_000, |_, _| "accepted", || ()).0,
             202,
             "window slides"
         );

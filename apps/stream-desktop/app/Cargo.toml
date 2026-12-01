@@ -30,7 +30,7 @@ getrandom = "0.3"
 # Streamer.bot local WebSocket (same version already used by bys-twitch / bys-tiktok).
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # tauri: native window + system WebView (WebView2 / WebKitGTK), MSI/deb bundling.
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

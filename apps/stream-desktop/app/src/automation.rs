@@ -9,6 +9,7 @@ use bys_core::governor::{Governor, OutputLimits};
 use bys_core::{Engine, Outcome};
 use bys_discord::PresenceInput;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -208,37 +209,75 @@ pub fn run_chain(id: &str, ev: &Event) -> &'static str {
     status
 }
 
+/// Bumped by the emergency stop: actions scheduled under an older value never run.
+static STOP_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Emergency stop: the governor refuses every new plan until [`rearm`], and every action still
+/// waiting on a delay is dropped.
+pub fn emergency_stop() {
+    STOP_GEN.fetch_add(1, Ordering::SeqCst);
+    if let Some(Ok(mut e)) = STATE.get().map(|s| s.engine.lock()) {
+        e.governor.emergency_stop();
+    }
+}
+
+/// Manual re-arm after an emergency stop (owner only, from the console).
+pub fn rearm() {
+    if let Some(Ok(mut e)) = STATE.get().map(|s| s.engine.lock()) {
+        e.governor.rearm();
+    }
+}
+
+pub fn is_stopped() -> bool {
+    STATE.get().and_then(|s| s.engine.lock().ok().map(|e| e.governor.is_stopped())).unwrap_or(false)
+}
+
 fn dispatch(list: Vec<(u64, String, String)>) {
+    schedule(list, Arc::new(execute));
+}
+
+type Exec = Arc<dyn Fn(String, String) + Send + Sync>;
+
+/// Run each action after its delay unless an emergency stop happened in between.
+fn schedule(list: Vec<(u64, String, String)>, exec: Exec) {
+    let generation = STOP_GEN.load(Ordering::SeqCst);
     for (delay, output, text) in list {
+        let exec = exec.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(delay));
-            let Some(state) = STATE.get() else { return };
-            match output.as_str() {
-                "twitch.chat" => (state.chat)(&text),
-                "overlay.alert" => crate::overlay::set_alert(text),
-                "obs.scene" => (state.obs)(bys_obs::ObsAction::Scene(text)),
-                "vrchat.chatbox" | "vrchat.param" => {
-                    let msg = if output == "vrchat.chatbox" {
-                        crate::vrchat::chatbox(&text)
-                    } else {
-                        crate::vrchat::param(&text)
-                    };
-                    if let Err(e) = msg.and_then(|m| crate::vrchat::send(&m, crate::vrchat::VRCHAT_OSC)) {
-                        eprintln!("BetterYTS Stream: VRChat OSC: {e}");
-                    }
-                }
-                "obs.text" => {
-                    if let Some((source, value)) = text.split_once('|') {
-                        (state.obs)(bys_obs::ObsAction::Text(source.trim().to_owned(), value.to_owned()));
-                    }
-                }
-                _ => {
-                    if let Ok(mut p) = state.presence.lock() {
-                        p.last_trigger = Some(text);
-                    }
-                }
+            if STOP_GEN.load(Ordering::SeqCst) == generation {
+                exec(output, text);
             }
         });
+    }
+}
+
+fn execute(output: String, text: String) {
+    let Some(state) = STATE.get() else { return };
+    match output.as_str() {
+        "twitch.chat" => (state.chat)(&text),
+        "overlay.alert" => crate::overlay::set_alert(text),
+        "obs.scene" => (state.obs)(bys_obs::ObsAction::Scene(text)),
+        "vrchat.chatbox" | "vrchat.param" => {
+            let msg = if output == "vrchat.chatbox" {
+                crate::vrchat::chatbox(&text)
+            } else {
+                crate::vrchat::param(&text)
+            };
+            if let Err(e) = msg.and_then(|m| crate::vrchat::send(&m, crate::vrchat::VRCHAT_OSC)) {
+                eprintln!("BetterYTS Stream: VRChat OSC: {e}");
+            }
+        }
+        "obs.text" => {
+            if let Some((source, value)) = text.split_once('|') {
+                (state.obs)(bys_obs::ObsAction::Text(source.trim().to_owned(), value.to_owned()));
+            }
+        }
+        _ => {
+            if let Ok(mut p) = state.presence.lock() {
+                p.last_trigger = Some(text);
+            }
+        }
     }
 }
 
@@ -383,5 +422,17 @@ mod tests {
         .unwrap();
         let outs: Vec<String> = texts(&mut e, &ev, 0).into_iter().map(|(_, o, _)| o).collect();
         assert_eq!(outs, vec!["twitch.chat".to_owned(), "overlay.alert".to_owned()]);
+    }
+
+    #[test]
+    fn emergency_stop_cancels_waiting_actions() {
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        let log = ran.clone();
+        let list = vec![(0, "console".into(), "now".into()), (300, "console".into(), "later".into())];
+        schedule(list, Arc::new(move |_, t| log.lock().unwrap().push(t)));
+        std::thread::sleep(Duration::from_millis(100));
+        emergency_stop();
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(*ran.lock().unwrap(), vec!["now".to_owned()], "the delayed action was dropped");
     }
 }
