@@ -16,7 +16,7 @@ Phase 5 goal: BetterYTS Stream is easy to install and keep current on every plat
 - [ ] **Automatic updates** (Tauri updater with signed update manifests): _waiting on the owner_. It needs an updater key pair, with the private key kept as a GitHub secret.
 
 ### Packages
-- [ ] **AppImage and .rpm** from the release workflow (Tauri bundler, no new crates). They get the same draft release and `.sha256` files.
+- [x] **AppImage and .rpm** from the release workflow: the Linux job bundles `deb,rpm,appimage` (Tauri bundler, no new crates; `APPIMAGE_EXTRACT_AND_RUN=1`, so the runner needs no FUSE). They're collected into the same draft release, with `.sha256` files. _First real run is the next tag (0.5.0)._
 - [ ] **Flatpak:** a manifest in the repo; publishing it to Flathub is up to the owner.
 - [ ] **macOS** (.dmg): _waiting on the owner_ (Apple Developer ID for signing and notarization).
 

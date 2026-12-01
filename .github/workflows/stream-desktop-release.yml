@@ -1,6 +1,6 @@
 # BetterYTS Stream Desktop releases.
 # Push a tag named stream-desktop-v<version in app/tauri.conf.json>, e.g. stream-desktop-v0.1.0.
-# Builds Windows .msi + .exe (NSIS) and Linux .deb with the Tauri bundler, after lint, tests and
+# Builds Windows .msi + .exe (NSIS) and Linux .deb, .rpm and .AppImage with the Tauri bundler, after lint, tests and
 # the dependency audit, then creates a DRAFT pre-release with SHA-256 sums. Nothing is public
 # until the owner reviews and publishes it. Builds are unsigned until code signing is set up.
 name: Stream Desktop release
@@ -26,7 +26,7 @@ jobs:
           - os: windows-latest
             bundles: msi,nsis
           - os: ubuntu-22.04
-            bundles: deb
+            bundles: deb,rpm,appimage
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -54,11 +54,14 @@ jobs:
       - run: cargo install tauri-cli --version "^2" --locked
       - name: Bundle
         working-directory: apps/stream-desktop/app
+        # linuxdeploy (AppImage) is itself an AppImage; extract it instead of needing FUSE on the runner.
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
         run: cargo tauri build --bundles ${{ matrix.bundles }}
       - name: Collect installers and checksums
         run: |
           mkdir -p out
-          find target/release/bundle -type f \( -name "*.msi" -o -name "*-setup.exe" -o -name "*.deb" \) -exec cp {} out/ \;
+          find target/release/bundle -type f \( -name "*.msi" -o -name "*-setup.exe" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) -exec cp {} out/ \;
           ls out | grep -q . || { echo "no installers were produced"; exit 1; }
           # GitHub turns spaces in asset names into dots; name files that way so `sha256sum -c` works.
           cd out
@@ -91,4 +94,4 @@ jobs:
           ls -l dist
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --draft --prerelease \
             --title "BetterYTS Stream Desktop ${TAG#stream-desktop-v}" \
-            --notes "BetterYTS Stream Desktop ${TAG#stream-desktop-v} (preview). Windows: .msi or setup .exe. Linux: .deb. Unsigned preview builds: verify each download with its .sha256 file. Details: https://yts.foulfoxhacks.dev/stream"
+            --notes "BetterYTS Stream Desktop ${TAG#stream-desktop-v} (preview). Windows: .msi or setup .exe. Linux: .deb, .rpm or .AppImage. Unsigned preview builds: verify each download with its .sha256 file. Details: https://yts.foulfoxhacks.dev/stream"
