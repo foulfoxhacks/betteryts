@@ -113,9 +113,18 @@
 						<input id="step-var-n" type="number" value="1" />
 						<button class="btn small" id="add-var" type="button">Add to variable</button>
 					</div>
+					<div class="row">
+						<span class="muted">Wrap the steps so far:</span>
+						<label>repeat × <input id="wrap-times" type="number" min="2" max="100" value="3" /></label>
+						<button class="btn small" id="wrap-repeat" type="button">Repeat</button>
+						<button class="btn small" id="wrap-random" type="button">Pick one at random</button>
+						<label>only if amount ≥ <input id="wrap-min" type="number" min="0" value="10" /></label>
+						<button class="btn small" id="wrap-if" type="button">Only if</button>
+					</div>
 					<ol id="step-list"></ol>
 					<pre class="muted" id="chain-preview"></pre>
 					<button class="btn primary" id="chain-create" type="button">Save automation</button>
+					<button class="btn small" id="chain-cancel" type="button" hidden>Cancel editing</button>
 				</div>
 				<div class="card">
 					<h2>Variables</h2>

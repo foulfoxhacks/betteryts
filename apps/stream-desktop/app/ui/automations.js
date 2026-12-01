@@ -1,5 +1,6 @@
-// Automations: simple chain editor ("when X, show text / wait"). Advanced imported chains are kept
-// as-is and listed read-only. All text is set with textContent. Saving goes through chains_save
+// Automations: chain editor ("when X: show text / wait / add to variable", wrapped in repeat, random
+// or "only if" blocks). Any chain can be edited; imported triggers the form can't show are kept.
+// All text is set with textContent. Saving goes through chains_save
 // (validated in Rust); the engine reloads immediately.
 "use strict";
 (() => {
@@ -10,22 +11,28 @@
 	let chains = [];
 	let steps = [];
 
-	// A chain the simple editor can show: only `do console text` and `delay` steps.
 	const WHERE = { console: "show", "overlay.alert": "alert", "twitch.chat": "say in chat", "obs.scene": "OBS scene", "obs.text": "OBS text", "vrchat.chatbox": "VRChat chatbox", "vrchat.param": "VRChat parameter", intiface: "haptics (Intiface)" };
 	const isVar = (s) => s.do && s.do.output === "var.add" && s.do.command.set;
-	const simple = (c) => c.steps.every((s) => s.delay || isVar(s) || (s.do && WHERE[s.do.output] && s.do.command.text !== undefined));
-	const label = (s) => (isVar(s) ? `add ${s.do.command.set.value} to ${s.do.command.set.name}` : `${WHERE[s.do.output] || s.do.output} “${s.do.command.text}”`);
+	const label = (s) =>
+		isVar(s) ? `add ${s.do.command.set.value} to ${s.do.command.set.name}` : s.do.command.text !== undefined ? `${WHERE[s.do.output] || s.do.output} “${s.do.command.text}”` : `${s.do.output} ${JSON.stringify(s.do.command).slice(0, 60)}`;
 	const minAmount = (c) => (c.trigger.when && c.trigger.when.ge ? c.trigger.when.ge[1].const : 0);
 
-	function timeline(list) {
-		let t = 0;
+	const condText = (c) => (c && c.ge && c.ge[0].field === "amount" ? `amount ≥ ${c.ge[1].const}` : c === "always" ? "always" : JSON.stringify(c).slice(0, 60));
+	// One line per step, nested blocks indented (used for the list and the preview).
+	function describe(list, depth = 0) {
+		const pad = "  ".repeat(depth);
 		const out = [];
 		for (const s of list) {
-			if (s.delay) t += s.delay.ms;
-			else if (s.do) out.push(`${(t / 1000).toFixed(1)} s — ${label(s)}`);
+			if (s.delay) out.push(`${pad}wait ${s.delay.ms} ms`);
+			else if (s.do) out.push(pad + label(s));
+			else if (s.repeat) out.push(`${pad}repeat × ${s.repeat.times}:`, ...describe(s.repeat.body, depth + 1));
+			else if (s.random) out.push(`${pad}one of:`, ...s.random.flatMap(([w, body]) => [`${pad}  (weight ${w})`, ...describe(body, depth + 2)]));
+			else if (s.if) out.push(`${pad}if ${condText(s.if.cond)}:`, ...describe(s.if.then, depth + 1), ...(s.if.otherwise.length ? [`${pad}otherwise:`, ...describe(s.if.otherwise, depth + 1)] : []));
+			else out.push(`${pad}stop`);
 		}
 		return out;
 	}
+
 
 	async function load() {
 		chains = JSON.parse(await invoke("chains_get")).chains;
@@ -46,13 +53,15 @@
 				const mid = el("div");
 				mid.append(el("div", "t", c.name));
 				const when = `${c.trigger.kinds.map((k) => KINDS[k] || k).join(", ")}${c.trigger.platforms.length ? ` on ${c.trigger.platforms.join(", ")}` : ""}${minAmount(c) ? ` ≥ ${minAmount(c)}` : ""}`;
-				mid.append(el("div", "s", simple(c) ? `When: ${when} · ${timeline(c.steps).join(" · ")}` : `When: ${when} · advanced chain (edit by import)`));
+				mid.append(el("div", "s", `When: ${when} · ${describe(c.steps).map((l) => l.trim()).join(" · ").slice(0, 300)}`));
 				const side = el("div", "side-col");
 				const toggle = el("button", `btn small ${c.enabled ? "primary" : ""}`, c.enabled ? "On" : "Off");
 				toggle.onclick = () => run(async () => ((c.enabled = !c.enabled), await save()));
 				const del = el("button", "btn small", "Delete");
 				del.onclick = () => run(async () => (confirm(`Delete “${c.name}”?`) && (chains.splice(i, 1), await save())));
-				side.append(toggle, del);
+				const edit = el("button", "btn small", "Edit");
+				edit.onclick = () => startEdit(i);
+				side.append(toggle, edit, del);
 				row.append(el("div", "noart"), mid, side);
 				return row;
 			}),
@@ -62,14 +71,14 @@
 	function renderSteps() {
 		$("step-list").replaceChildren(
 			...steps.map((s, i) => {
-				const li = el("li", "", s.delay ? `Wait ${s.delay.ms} ms` : label(s));
+				const li = el("li", "", describe([s]).join(" / "));
 				const x = el("button", "btn small", "×");
 				x.onclick = () => ((steps.splice(i, 1), renderSteps()));
 				li.append(" ", x);
 				return li;
 			}),
 		);
-		$("chain-preview").textContent = steps.length ? timeline(steps).join("\n") || "(only waits)" : "Add steps to see the timeline.";
+		$("chain-preview").textContent = steps.length ? describe(steps).join("\n") : "Add steps to see the plan.";
 	}
 
 	$("add-text").onclick = () => {
@@ -83,6 +92,51 @@
 		steps.push({ do: { output: "var.add", command: { set: { name, value } } } });
 		renderSteps();
 	};
+	const wrap = (make) => {
+		if (!steps.length) return toast("Add some steps first, then wrap them.");
+		steps = [make(steps)];
+		renderSteps();
+	};
+	$("wrap-repeat").onclick = () => {
+		const times = Math.min(100, Math.max(2, Math.round(Number($("wrap-times").value) || 2)));
+		wrap((body) => ({ repeat: { times, body } }));
+	};
+	$("wrap-random").onclick = () => wrap((body) => ({ random: body.map((s) => [1, [s]]) }));
+	$("wrap-if").onclick = () => {
+		const min = Math.max(0, Number($("wrap-min").value) || 0);
+		wrap((body) => ({ if: { cond: { ge: [{ field: "amount" }, { const: min }] }, then: body, otherwise: [] } }));
+	};
+
+	// Editing an existing chain: its steps come back into the form; a trigger the form can't show
+	// (several kinds, other conditions) is kept as it was.
+	let editing = null;
+	const formTrigger = (t) => t.kinds.length === 1 && t.platforms.length <= 1 && (t.when === "always" || (t.when.ge && t.when.ge[0].field === "amount"));
+	function startEdit(i) {
+		const c = chains[i];
+		editing = { index: i, id: c.id, trigger: formTrigger(c.trigger) ? null : c.trigger };
+		$("chain-name").value = c.name;
+		if (!editing.trigger) {
+			$("chain-kind").value = c.trigger.kinds[0];
+			$("chain-platform").value = c.trigger.platforms[0] || "";
+			$("chain-min").value = minAmount(c);
+		}
+		$("chain-cooldown").value = c.cooldown_ms / 1000;
+		steps = structuredClone(c.steps);
+		$("chain-cancel").hidden = false;
+		$("chain-create").textContent = "Save changes";
+		renderSteps();
+		if (editing.trigger) toast("This automation's trigger is kept as imported; you can change its steps.");
+	}
+	function stopEdit() {
+		editing = null;
+		steps = [];
+		$("chain-name").value = "";
+		$("chain-cancel").hidden = true;
+		$("chain-create").textContent = "Save automation";
+		renderSteps();
+	}
+	$("chain-cancel").onclick = stopEdit;
+
 	$("add-wait").onclick = () => {
 		const ms = Math.min(600000, Math.max(0, Math.round(Number($("step-wait").value) || 0)));
 		if (ms) steps.push({ delay: { ms } }), renderSteps();
@@ -93,18 +147,18 @@
 			if (!name || !steps.length) return toast("Give the automation a name and at least one step.");
 			const min = Math.max(0, Number($("chain-min").value) || 0);
 			const platform = $("chain-platform").value;
-			chains.push({
-				id: `c${Date.now().toString(36)}`,
+			const chain = {
+				id: editing ? editing.id : `c${Date.now().toString(36)}`,
 				name,
-				enabled: true,
-				trigger: { kinds: [$("chain-kind").value], platforms: platform ? [platform] : [], when: min ? { ge: [{ field: "amount" }, { const: min }] } : "always" },
+				enabled: editing ? chains[editing.index].enabled : true,
+				trigger: editing?.trigger || { kinds: [$("chain-kind").value], platforms: platform ? [platform] : [], when: min ? { ge: [{ field: "amount" }, { const: min }] } : "always" },
 				steps,
 				cooldown_ms: Math.round((Number($("chain-cooldown").value) || 0) * 1000),
-				per_user_cooldown_ms: 0,
-			});
-			steps = [];
-			$("chain-name").value = "";
-			renderSteps();
+				per_user_cooldown_ms: editing ? chains[editing.index].per_user_cooldown_ms : 0,
+			};
+			if (editing) chains[editing.index] = chain;
+			else chains.push(chain);
+			stopEdit();
 			await save();
 		});
 

@@ -71,7 +71,7 @@ Phase 2 is done. Continue with [docs/stream/PHASE3.md](stream/PHASE3.md):
 7. ~~YouTube official API~~ ✅ (`bys-youtube`, guide `docs/stream/youtube.md`)
 8. Release 0.3.0: prepared (draft from tag `stream-desktop-v0.3.0`); publishing waits on the owner
 
-Then [docs/stream/PHASE4.md](stream/PHASE4.md): emergency stop ✅ (button, tray, `POST /v1/stop`); audit log ✅ (`audit.jsonl`); owner limit settings ✅, VRChat avatar discovery ✅ (port 9001 + avatar OSC files); live input ✅ (`inputs.json`); haptics consent gate ✅ and Intiface vibrate ✅; `GET /v1/events` ✅; variables ✅ (`variables.json`, `{var.x}` templates); next the branch/random/repeat editor (electrical outputs ship last, with every §8 rule tested); the OSCQuery service is still open.
+Then [docs/stream/PHASE4.md](stream/PHASE4.md): emergency stop ✅ (button, tray, `POST /v1/stop`); audit log ✅ (`audit.jsonl`); owner limit settings ✅, VRChat avatar discovery ✅ (port 9001 + avatar OSC files); live input ✅ (`inputs.json`); haptics consent gate ✅ and Intiface vibrate ✅; `GET /v1/events` ✅; variables ✅ (`variables.json`, `{var.x}` templates); branch/random/repeat editor ✅; next the OSCQuery service, rotate/oscillate/linear haptics, then electrical outputs (last); paid requests wait on the owner (electrical outputs ship last, with every §8 rule tested); the OSCQuery service is still open.
 
 ## Waiting on the owner
 

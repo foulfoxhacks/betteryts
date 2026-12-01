@@ -711,4 +711,31 @@ mod tests {
         let chains = parse_chains(ui).unwrap();
         assert!(matches!(&chains[0].steps[0], Step::Do(Action { command: Command::Set { name, .. }, .. }) if name == "gifts"));
     }
+
+    /// The editor's wrap buttons (captured from ui/automations.js): repeat, random and "only if".
+    #[test]
+    fn editor_nested_blocks_parse_and_plan() {
+        let ui = r#"{"schema":1,"chains":[{"id":"c2","name":"Party","enabled":true,"trigger":{"kinds":["gift"],"platforms":[],"when":"always"},"steps":[{"if":{"cond":{"ge":[{"field":"amount"},{"const":10}]},"then":[{"random":[[1,[{"repeat":{"times":3,"body":[{"do":{"output":"console","command":{"text":"Yay"}}},{"delay":{"ms":500}}]}}]],[1,[{"do":{"output":"console","command":{"text":"Wow"}}}]]]}],"otherwise":[]}}],"cooldown_ms":0,"per_user_cooldown_ms":0}]}"#;
+        let chains = parse_chains(ui).unwrap();
+        let mut g = Governor::new();
+        g.configure("console", OutputLimits::digital_default());
+        let mut e = Engine::new(g);
+        e.set_chains(chains).unwrap();
+        let gift = |id: &str, amount: f64| {
+            Event::new(
+                Platform::TikTok,
+                EventKind::Gift,
+                RawEvent {
+                    id,
+                    actor: Some(("1", "fan", Role::Viewer)),
+                    amount,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        assert!(texts(&mut e, &gift("small", 5.0), 0).is_empty(), "the branch needs amount >= 10");
+        let out = texts(&mut e, &gift("big", 20.0), 10_000);
+        assert!(out.len() == 3 || out == vec![(0, "console".to_owned(), "Wow".to_owned())], "{out:?}");
+    }
 }
