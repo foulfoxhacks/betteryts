@@ -2778,7 +2778,8 @@ function syncFromUrl() {
 		showView("link", "Send music to VRChat");
 		openLinkView(p.get("code"), p.get("service"));
 	} else if (view === "library") {
-		libTab = ["subs", "queue", "favorites", "history", "playlists", "party"].includes(p.get("tab")) ? p.get("tab") : "queue";
+		// Valid tabs are whatever the page has buttons for (a hard-coded list once left out "smart").
+		libTab = $$("[data-lib-tab]").some((t) => t.dataset.libTab === p.get("tab")) ? p.get("tab") : "queue";
 		showView("library", "Your library");
 		renderLibrary();
 	} else if (view === "shared") {
