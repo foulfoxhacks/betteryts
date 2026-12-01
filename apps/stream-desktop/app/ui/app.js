@@ -54,6 +54,7 @@ function showProfile() {
 	$("t-sb").checked = !!settings.streamerbot?.enabled;
 	$("t-obs").checked = !!settings.obs?.enabled;
 	$("t-api").checked = !!settings.localApi;
+	$("t-up").checked = settings.checkUpdates !== false;
 	$("t-vr").checked = !!settings.vrchatInput;
 	$("t-vrq").checked = !!settings.vrchatOscquery;
 	if (settings.youtube?.clientId && !$("yt-id").value) $("yt-id").value = settings.youtube.clientId;
@@ -334,6 +335,29 @@ $("t-vrq").addEventListener("change", (e) =>
 		refreshVr();
 	}),
 );
+
+// ---- Updates (published releases on GitHub; nothing is downloaded by the app) ----
+let updateUrl = "";
+async function checkUpdates(force) {
+	const u = await invoke("update_check", { force });
+	updateUrl = u ? u.url : "";
+	$("up-state").textContent = u ? `Update: ${u.version} available` : "Updates";
+	$("up-info").textContent = u ? "Copy the link, download the installer and check it against its .sha256 file." : force ? "You have the newest published version." : "";
+	$("up-btn").textContent = u ? "Copy link" : "Check now";
+}
+$("up-btn").addEventListener("click", () =>
+	run(async () => {
+		if (!updateUrl) return checkUpdates(true);
+		await navigator.clipboard.writeText(updateUrl);
+		toast("Release page link copied.");
+	}),
+);
+$("t-up").addEventListener("change", (e) =>
+	run(async () => {
+		settings = await invoke("set_check_updates", { on: e.target.checked });
+	}),
+);
+checkUpdates(false).catch(() => {});
 
 // ---- Local API ----
 $("t-api").addEventListener("change", (e) =>

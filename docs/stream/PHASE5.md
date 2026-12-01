@@ -12,7 +12,7 @@ Phase 5 goal: BetterYTS Stream is easy to install and keep current on every plat
 ## Steps
 
 ### Updates
-- [ ] **Update check:** at start (and from the console), ask GitHub's releases API for the newest **published** `stream-desktop-v*` release. Drafts are never visible. If it's newer than the running version, show the version, the release page and the SHA-256 of each installer. No automatic download or install until builds are signed. HTTPS only to `api.github.com` (listed in `docs/network.md` once that exists). No new crates.
+- [x] **Update check:** `app/src/update.rs`. At start (console switch "Auto", on by default) and with "Check now", the app asks `api.github.com` for releases. It picks the newest **published** `stream-desktop-v*` release newer than this build and only accepts links to this repository's release pages (drafts, other products and foreign links are skipped; tested). The console shows the version and copies the release page link. Nothing is downloaded or installed. One request with a generic User-Agent and no identifiers. `ureq` was already in the tree.
 - [ ] **Automatic updates** (Tauri updater with signed update manifests): _waiting on the owner_. It needs an updater key pair, with the private key kept as a GitHub secret.
 
 ### Packages

@@ -237,6 +237,8 @@ pub struct Settings {
     /// Receive VRChat OSC through our own OSCQuery service instead of owning port 9001.
     pub vrchat_oscquery: bool,
     pub haptics: HapticsSettings,
+    /// Ask GitHub for a newer published release at start (one request, no identifiers).
+    pub check_updates: bool,
     /// Owner overrides of automation output limits, by output name.
     pub output_limits: std::collections::BTreeMap<String, OutputLimitSettings>,
     /// Which request types the Get Live toggles accept.
@@ -263,6 +265,7 @@ impl Default for Settings {
             vrchat_input: false,
             vrchat_oscquery: false,
             haptics: HapticsSettings::default(),
+            check_updates: true,
             output_limits: Default::default(),
             accept_songs: true,
             accept_videos: false,

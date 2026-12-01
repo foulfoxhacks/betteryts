@@ -27,6 +27,8 @@ bys-osc = { path = "../crates/bys-osc" }
 bys-youtube = { path = "../crates/bys-youtube" }
 # getrandom: overlay token (already in the tree through Tauri, same major version).
 getrandom = "0.3"
+# ureq: update check against GitHub releases (same version and rustls feature already in the tree).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 # socket2: shared mDNS port for the OSCQuery service (same version already in the tree via Tauri).
 socket2 = "0.6"
 # Streamer.bot local WebSocket (same version already used by bys-twitch / bys-tiktok).

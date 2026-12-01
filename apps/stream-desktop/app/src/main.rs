@@ -19,6 +19,7 @@ mod presence;
 mod streamerbot;
 mod tikfinity;
 mod twitch;
+mod update;
 mod vrchat;
 mod vrchat_in;
 mod youtube;
@@ -532,6 +533,23 @@ fn variables_save(json: String) -> Res<usize> {
     automation::save_vars(&json)
 }
 
+/// Newer published release, if any (`force` checks even when automatic checks are off).
+#[tauri::command]
+async fn update_check(state: tauri::State<'_, AppState>, force: bool) -> Res<Option<update::Update>> {
+    if !force && !lock(&state)?.check_updates {
+        return Ok(None);
+    }
+    blocking(update::check).await
+}
+
+#[tauri::command]
+fn set_check_updates(state: tauri::State<'_, AppState>, on: bool) -> Res<Settings> {
+    let mut s = lock(&state)?;
+    s.check_updates = on;
+    save(&state, &s)?;
+    Ok(s.clone())
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .setup(|app| {
@@ -710,7 +728,9 @@ fn main() {
             inputs_save,
             set_haptics,
             variables_get,
-            variables_save
+            variables_save,
+            update_check,
+            set_check_updates
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {
