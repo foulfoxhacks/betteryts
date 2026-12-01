@@ -12,9 +12,18 @@
 			.small { font-size: 15px; font-weight: 500; opacity: .85; }
 			#alert { font-size: 24px; font-weight: 800; color: #ffc857; }
 			[hidden] { display: none !important; }
+			/* ?layout=portrait: a narrow vertical card for portrait canvases (TikTok Studio, phones). */
+			.portrait .box { display: grid; max-width: 360px; text-align: center; }
+			.portrait .now { flex-direction: column; }
+			.portrait .now img { width: 160px; height: 160px; }
+			/* ?view=ticker: one scrolling line of recent events. */
+			#ticker { white-space: nowrap; overflow: hidden; background: #0009; padding: 8px 0; }
+			#ticker span { display: inline-block; padding-left: 100%; animation: run 30s linear infinite; }
+			@keyframes run { to { transform: translateX(-100%); } }
 		</style>
 	</head>
 	<body>
+		<div id="ticker" hidden><span id="ticker-text"></span></div>
 		<div class="box" id="box" hidden>
 			<div class="now"><img id="art" alt="" hidden /><div><div id="title"></div><div class="small" id="artist"></div></div></div>
 			<div class="small" id="line"></div>
@@ -25,11 +34,20 @@
 			// Token from the #fragment: never sent to any server, sent only to this local app in a header.
 			const token = location.hash.slice(1);
 			const $ = (id) => document.getElementById(id);
+			const opts = new URLSearchParams(location.search);
+			const ticker = opts.get("view") === "ticker";
+			if (opts.get("layout") === "portrait") document.body.classList.add("portrait");
 			async function poll() {
 				try {
 					const r = await fetch("/state", { headers: { "X-Overlay-Token": token }, cache: "no-store" });
 					if (r.ok) {
 						const s = await r.json();
+						if (ticker) {
+							const text = (s.recent || []).slice().reverse().join("   •   ");
+							$("ticker").hidden = !text;
+							if ($("ticker-text").textContent !== text) $("ticker-text").textContent = text;
+							return setTimeout(poll, 2000);
+						}
 						$("box").hidden = !s.live && !s.nowPlaying && !s.alert;
 						$("title").textContent = s.nowPlaying ? s.nowPlaying.title : "Live";
 						$("artist").textContent = s.nowPlaying ? s.nowPlaying.artist : "";

@@ -349,11 +349,18 @@ fn set_twitch_replies(state: tauri::State<'_, AppState>, on: bool) -> Res<Settin
     Ok(s.clone())
 }
 
-/// The OBS browser-source address for the local overlay (token in the #fragment).
+/// The OBS browser-source address for the local overlay (token in the #fragment). `variant`:
+/// none (now playing card), "portrait" (vertical card) or "ticker" (social ticker line).
 #[tauri::command]
-fn overlay_url(state: tauri::State<'_, AppState>) -> Res<String> {
+fn overlay_url(state: tauri::State<'_, AppState>, variant: Option<String>) -> Res<String> {
     let token = state.secrets.get(Secret::OverlayToken).map_err(|e| e.to_string())?.ok_or("overlay not ready")?;
-    Ok(format!("http://127.0.0.1:{}/overlay#{token}", overlay::PORT))
+    let query = match variant.as_deref() {
+        None | Some("") => "",
+        Some("portrait") => "?layout=portrait",
+        Some("ticker") => "?view=ticker",
+        Some(_) => return Err("unknown overlay variant".into()),
+    };
+    Ok(format!("http://127.0.0.1:{}/overlay{query}#{token}", overlay::PORT))
 }
 
 #[tauri::command]

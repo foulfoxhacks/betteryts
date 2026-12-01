@@ -31,6 +31,22 @@ fn current_alert() -> Option<String> {
         .map(|(s, _)| s.clone())
 }
 const PAGE: &str = include_str!("../ui/local-overlay.html");
+const RECENT_MAX: usize = 8;
+
+/// Recent trigger lines for the social ticker (newest last).
+static RECENT: Mutex<std::collections::VecDeque<String>> = Mutex::new(std::collections::VecDeque::new());
+
+/// Remember a trigger line once (repeats of the newest line are ignored).
+fn note_recent(line: &str) -> Vec<String> {
+    let Ok(mut r) = RECENT.lock() else { return Vec::new() };
+    if !line.is_empty() && r.back().is_none_or(|b| b != line) {
+        if r.len() >= RECENT_MAX {
+            r.pop_front();
+        }
+        r.push_back(line.chars().take(200).collect());
+    }
+    r.iter().cloned().collect()
+}
 
 /// A fresh 256-bit token as hex.
 pub fn new_token() -> Result<String, String> {
@@ -56,7 +72,8 @@ pub fn respond(method: &str, path: &str, host: &str, token_header: &str, token: 
                 .track
                 .as_ref()
                 .map(|t| json!({ "title": t.title, "artist": t.artist, "artwork": t.artwork }));
-            let body = json!({ "live": input.live, "requestsOpen": input.requests_open, "queueLength": input.queue_length, "nowPlaying": track, "lastTrigger": input.last_trigger, "audience": input.audience, "alert": current_alert() });
+            let recent = note_recent(input.last_trigger.as_deref().unwrap_or(""));
+            let body = json!({ "live": input.live, "requestsOpen": input.requests_open, "queueLength": input.queue_length, "nowPlaying": track, "lastTrigger": input.last_trigger, "audience": input.audience, "alert": current_alert(), "recent": recent });
             (200, "application/json", body.to_string())
         }
         ("GET", "/state") => (401, "text/plain", "overlay token required".into()),
@@ -112,7 +129,7 @@ pub fn spawn(token: String, input: Arc<Mutex<PresenceInput>>) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
 
     const H: &str = "127.0.0.1:47823";
@@ -135,5 +152,25 @@ mod tests {
         assert_eq!(respond("GET", "/state", "evil.example:47823", &t, &t, &input).0, 421, "DNS rebinding blocked");
         assert_eq!(respond("POST", "/state", H, &t, &t, &input).0, 404);
         assert_eq!(respond("GET", "/state", H, "", "", &input).0, 401, "an empty token never matches");
+    }
+
+    #[test]
+    fn recent_lines_for_the_ticker() {
+        let t = "f".repeat(64);
+        let input = |line: &str| PresenceInput {
+            last_trigger: Some(line.into()),
+            ..Default::default()
+        };
+        respond("GET", "/state", H, &t, &t, &input("fan sent a Rose"));
+        respond("GET", "/state", H, &t, &t, &input("fan sent a Rose"));
+        let (_, _, body) = respond("GET", "/state", H, &t, &t, &input("pal followed"));
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let recent: Vec<&str> = v["recent"].as_array().unwrap().iter().filter_map(|x| x.as_str()).collect();
+        let tail = &recent[recent.len() - 2..];
+        assert_eq!(tail, ["fan sent a Rose", "pal followed"], "repeats ignored, newest last");
+        for i in 0..20 {
+            note_recent(&format!("line {i}"));
+        }
+        assert_eq!(note_recent("").len(), RECENT_MAX);
     }
 }

@@ -17,12 +17,12 @@ PearConnect (Node / Electron, `apps/pearconnect`) is being replaced by **BetterY
 | YouTube chat (scraper Worker) | Official YouTube Data API (`docs/stream/youtube.md`) | ✅ |
 | Local webhook / JSON API | Local API (`/v1/*`, bearer token) | ✅ |
 | Discord Rich Presence | Discord Rich Presence | ✅ |
-| Queue / player overlays, social ticker, portrait layouts | Local overlay (now playing, alerts) | Partial: no ticker or portrait layouts yet |
+| Queue / player overlays, social ticker, portrait layouts | Local overlay: now playing card, portrait card, social ticker, alerts | ✅ |
 | Temporary website request codes | BetterYTS Stream `/stream` request form | ✅ |
 | Guided setup / test flow | Console "Check setup" with a next step per item | ✅ |
 | — | Automations, OBS, VRChat, haptics, variables, audit log | New |
 
-**Gaps to close before retiring:** the social ticker and portrait overlay layouts. Each becomes a PHASE5 item when work on it starts.
+**Gaps to close before retiring:** none left in the feature map. Retiring now waits only on the owner's go and on 0.5.x being published.
 
 ## Moving a user's settings
 

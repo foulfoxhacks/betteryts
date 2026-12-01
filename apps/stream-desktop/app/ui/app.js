@@ -275,7 +275,7 @@ $("t-replies").addEventListener("change", (e) =>
 
 $("overlay-btn").addEventListener("click", () =>
 	run(async () => {
-		await navigator.clipboard.writeText(await invoke("overlay_url"));
+		await navigator.clipboard.writeText(await invoke("overlay_url", { variant: $("overlay-variant").value }));
 		toast("Overlay URL copied. In OBS add a Browser Source and paste it. Keep it private: it includes the overlay key.");
 	}),
 );
