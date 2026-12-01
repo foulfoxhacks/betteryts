@@ -69,9 +69,10 @@ export function evaluate(lib, rule = {}, now = Date.now()) {
 			&& !(r.excludeLive && v.duration === "LIVE")
 			&& !disliked.has(v.id);
 	});
+	const cmp = (k) => (a, b) => String(a[k] ?? "").localeCompare(String(b[k] ?? ""));
 	const by = {
-		title: (a, b) => a.title.localeCompare(b.title),
-		artist: (a, b) => a.channel.localeCompare(b.channel) || a.title.localeCompare(b.title),
+		title: cmp("title"),
+		artist: (a, b) => cmp("channel")(a, b) || cmp("title")(a, b),
 		shortest: (a, b) => (seconds(a.duration) ?? 1e9) - (seconds(b.duration) ?? 1e9),
 		longest: (a, b) => (seconds(b.duration) ?? 0) - (seconds(a.duration) ?? 0),
 		recentlyPlayed: (a, b) => (lastPlayed.get(b.id) ?? 0) - (lastPlayed.get(a.id) ?? 0),

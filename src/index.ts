@@ -368,7 +368,18 @@ async function vrcProTVPlaylist(url: URL, ctx: ExecutionContext): Promise<Respon
 
 /** /api/spotify?url=… or /api/spotify/{playlist|album}/{id}: a public Spotify playlist or album's tracks. */
 /** /api/ecosystem: every BetterYTS project and its version (VRChat packages read live from the VPM listing). */
-async function apiEcosystem(ctx: ExecutionContext): Promise<Response> {
+/** BetterYTS Music's updater manifest, from the app's latest GitHub Release (src/lib/app-update.ts);
+ * the static public/app/update.json is the fallback when GitHub can't be reached. */
+function appUpdate(origin: string, ctx: ExecutionContext): Promise<Response> {
+	return cached("app-update-v1", ctx, async () => {
+		const m = await appManifest(origin).catch(() => null);
+		if (m) return new Response(JSON.stringify(m, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } });
+		const fallback = await env.ASSETS.fetch(new Request(new URL("/app/update.json", origin)));
+		return new Response(fallback.body, { status: fallback.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=120" } });
+	});
+}
+
+async function apiEcosystem(origin: string, ctx: ExecutionContext): Promise<Response> {
 	return cached(`ecosystem/${BUILD}`, ctx, async () => {
 		let listing: unknown = null;
 		try {
@@ -378,9 +389,9 @@ async function apiEcosystem(ctx: ExecutionContext): Promise<Response> {
 			/* listing unreachable: VRChat version shows as unknown */
 		}
 		const eco = ecosystem(listing, BUILD);
-		// The Music app's version is whatever the in-app updater announces (public/app/update.json).
+		// The Music app's version is whatever the in-app updater announces (the live manifest).
 		try {
-			const r = await env.ASSETS.fetch(new Request(new URL("/app/update.json", "https://assets.local")));
+			const r = await appUpdate(origin, ctx);
 			const m = r.ok ? ((await r.json()) as { versionName?: unknown }) : null;
 			const music = eco.projects.find((p) => p.id === "music");
 			if (music && typeof m?.versionName === "string" && /^[\w.-]{1,20}$/.test(m.versionName)) music.version = m.versionName;
@@ -596,18 +607,11 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	// ---- JSON API ----
 	// BetterYTS Music self-update: built from the app's latest GitHub Release (src/lib/app-update.ts);
 	// the static public/app/update.json is the fallback when GitHub can't be reached.
-	if (path === "/app/update.json") {
-		return cached("app-update-v1", ctx, async () => {
-			const m = await appManifest(url.origin).catch(() => null);
-			if (m) return new Response(JSON.stringify(m, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } });
-			const fallback = await env.ASSETS.fetch(new Request(url.toString()));
-			return new Response(fallback.body, { status: fallback.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=120" } });
-		});
-	}
+	if (path === "/app/update.json") return appUpdate(url.origin, ctx);
 	if (path === APK_PATH) return (await apkResponse().catch(() => null)) ?? errorJson("No release APK available right now", 503);
 	if (path === "/api" || path === "/api/") return apiIndex(url.origin);
 	if (path === "/api/health") return json({ ok: true, version: VERSION, build: BUILD });
-	if (path === "/api/ecosystem") return apiEcosystem(ctx);
+	if (path === "/api/ecosystem") return apiEcosystem(url.origin, ctx);
 	if (path === "/api/openapi.json") return json(openapi(url.origin, VERSION), 200, 3600);
 	if (path === "/api/search") return apiSearch(url, ctx);
 	if (path === "/api/suggest") {

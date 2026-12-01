@@ -66,3 +66,9 @@ test("smart playlists on the website: built-ins and the app's rules, dislikes ex
 	assert.deepEqual(evaluate(lib, { source: "favorites", maxPlays: 0 }).map((x: { id: string }) => x.id), ["bbbbbbbbbbb"], "never played, and the disliked one is left out");
 	assert.deepEqual(evaluate(lib, { source: "favorites", sort: "longest" })[0].id, "bbbbbbbbbbb");
 });
+
+test("sync client: a large library (≈1 MB) encrypts and decrypts", async () => {
+	const big = "x".repeat(1_000_000);
+	const { iv, data } = await sync.encrypt(SEVENS, big);
+	assert.equal(await sync.decrypt(SEVENS, iv, data), big);
+});

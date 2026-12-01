@@ -11,7 +11,12 @@ const TOMBSTONE_MS = 180 * 24 * 3600 * 1000;
 const enc = new TextEncoder();
 
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
+// Chunked: spreading a whole library into fromCharCode overflows the call stack past ~100k bytes.
+const b64 = (bytes) => {
+	let s = "";
+	for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	return btoa(s);
+};
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 // ---------------------------------------------------------------- keys

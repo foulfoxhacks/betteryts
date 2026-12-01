@@ -177,10 +177,12 @@ npm run deploy     # builds and deploys to yts.foulfoxhacks.dev
 If `cf` can't reach Cloudflare (IPv6 trouble on some networks), deploy with
 `$env:NODE_OPTIONS="--dns-result-order=ipv4first"; npx cf deploy` (PowerShell).
 
-**Releasing BetterYTS Music:** bump the version in `../betteryts-music/android/app/build.gradle.kts`,
-run `../betteryts-music/scripts/publish-update.ps1` (builds the sideload APK and Play bundle, writes
-`public/app/update.json` and copies the APK into `public/app/`), commit `update.json`, then deploy.
-Installed sideloaded apps pick the update up within a few hours.
+**Releasing BetterYTS Music:** every passing build of `foulfoxhacks/betteryts-music`'s main branch
+publishes a GitHub Release (signed sideload APK, `SHA256SUMS.txt`, `BUILD-INFO.txt`).
+`/app/update.json` is built from the latest one (`src/lib/app-update.ts`, cached 10 minutes) and the
+APK streams through `/app/BetterYTS-Music-latest.apk`; nothing here needs redeploying. The committed
+`public/app/update.json` is only the fallback when GitHub can't be reached. Installed sideloaded apps
+pick the update up within a few hours.
 
 CI (`.github/workflows/ci.yml`) runs the typecheck, tests, a production build, a front-end syntax
 check, `npm audit` and a secret scan on every pull request. It never deploys.

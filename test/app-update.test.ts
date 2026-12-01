@@ -35,3 +35,12 @@ test("app update: no manifest when a release lacks what the updater checks", asy
 	assert.equal(await manifest("https://x", github({ assets: ["app-play-release.aab"] })), null, "no sideload APK");
 	assert.equal(await manifest("https://x", (async () => new Response("rate limited", { status: 403 })) as typeof fetch), null, "GitHub unreachable");
 });
+
+test("app update: the release lookup is edge-cached (GitHub allows 60 unauthenticated calls an hour)", async () => {
+	let init: RequestInit | undefined;
+	await manifest("https://x", (async (url: string, i?: RequestInit) => {
+		if (url.includes("/releases/latest")) init = i;
+		return github()(url);
+	}) as typeof fetch);
+	assert.equal((init as { cf?: { cacheTtl?: number } } | undefined)?.cf?.cacheTtl, 600);
+});

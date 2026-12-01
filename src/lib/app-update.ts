@@ -18,7 +18,8 @@ const GH = { "User-Agent": "BetterYTS-Worker", Accept: "application/vnd.github+j
 
 /** The latest release, or null if GitHub can't be reached or it has no sideload APK. */
 export async function latestRelease(f: typeof fetch = fetch): Promise<Release | null> {
-	const res = await f(RELEASES, { headers: GH });
+	// Edge-cached: every APK download looks this up, and GitHub allows 60 unauthenticated calls an hour.
+	const res = await f(RELEASES, { headers: GH, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
 	if (!res.ok) return null;
 	const r = (await res.json()) as Release;
 	return Array.isArray(r?.assets) && r.assets.some((a) => a.name === APK_NAME) ? r : null;
