@@ -10,6 +10,7 @@
 mod audit;
 mod automation;
 mod chat;
+mod import;
 mod intiface;
 mod local_api;
 mod oscquery;
@@ -550,6 +551,24 @@ fn set_check_updates(state: tauri::State<'_, AppState>, on: bool) -> Res<Setting
     Ok(s.clone())
 }
 
+/// Import a pasted PearConnect `.env`: settings are saved, the Pear Desktop token goes to the
+/// keychain, and the report says what was skipped and why. Secrets are never returned.
+#[tauri::command]
+fn import_pearconnect(state: tauri::State<'_, AppState>, env: String) -> Res<import::Report> {
+    if env.len() > 64 * 1024 {
+        return Err("that file is too large for a PearConnect .env".into());
+    }
+    let mut s = lock(&state)?;
+    let mut next = s.clone();
+    let (secrets, report) = import::plan(&import::parse_env(&env), &mut next);
+    for (which, value) in secrets {
+        state.secrets.set(which, &value).map_err(|e| e.to_string())?;
+    }
+    *s = next;
+    save(&state, &s)?;
+    Ok(report)
+}
+
 fn main() {
     let result = tauri::Builder::default()
         .setup(|app| {
@@ -730,7 +749,8 @@ fn main() {
             variables_get,
             variables_save,
             update_check,
-            set_check_updates
+            set_check_updates,
+            import_pearconnect
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {

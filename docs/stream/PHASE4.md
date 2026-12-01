@@ -35,7 +35,7 @@ Phase 4 goal: opt-in hardware and live VRChat input, with every safety rule in ย
 - [ ] **Paid requests:** only after a provider choice and a legal review by the owner. Nothing is built before then.
 
 ### Release
-- [ ] **Release 0.4.0:** version 0.4.0; tag `stream-desktop-v0.4.0` builds the **draft**; verify its checksums; publish when the owner says so. _(Prepared; waiting on the owner to publish.)_
+- [ ] **Release 0.4.0:** version 0.4.0; tag `stream-desktop-v0.4.0` builds the **draft**; verify its checksums; publish when the owner says so. _Draft built from `55a4b27`; the `.msi`, setup `.exe` and `.deb` match their `.sha256` files (2026-12-01). Waiting on the owner to publish._
 - [x] **Docs:** blueprint ยง9 Phase 4 status (software done; owner-gated items marked as waiting); [PHASE5.md](PHASE5.md) started.
 
 ### Waiting on the owner

@@ -359,6 +359,18 @@ $("t-up").addEventListener("change", (e) =>
 );
 checkUpdates(false).catch(() => {});
 
+// ---- PearConnect import (the pasted text goes to Rust; the token goes to the keychain) ----
+$("pc-open").addEventListener("click", () => ($("pc-box").hidden = !$("pc-box").hidden));
+$("pc-import").addEventListener("click", () =>
+	run(async () => {
+		const r = await invoke("import_pearconnect", { env: $("pc-env").value });
+		$("pc-env").value = "";
+		settings = await invoke("get_settings");
+		$("pc-report").textContent = [`Imported: ${r.imported.join(", ") || "nothing"}`, ...r.skipped.map(([k, why]) => `${k}: ${why}`)].join(String.fromCharCode(10));
+		toast(`Imported ${r.imported.length} setting${r.imported.length === 1 ? "" : "s"} from PearConnect.`);
+	}),
+);
+
 // ---- Local API ----
 $("t-api").addEventListener("change", (e) =>
 	run(async () => {

@@ -24,8 +24,9 @@ Phase 5 goal: BetterYTS Stream is easy to install and keep current on every plat
 - [ ] **Windows code signing** (.msi / .exe): _waiting on the owner's certificate_. The workflow step is ready to add once a certificate secret exists.
 
 ### PearConnect Desktop retirement
-- [ ] **Retirement plan:** `docs/stream/pearconnect-retirement.md`. It covers which PearConnect features map to which BetterYTS Stream features, what's still missing, how a user moves their settings (Twitch / TikFinity / Streamer.bot, Pear Desktop token, session), the timeline, and the notice text. PearConnect stays installable and is never redeployed to pearconnect.mellozone.site.
-- [ ] **Settings import:** read a PearConnect `.env` / config the user picks and fill the matching BetterYTS Stream settings. Secrets go straight to the keychain, never to files.
+- [x] **Retirement plan:** [pearconnect-retirement.md](pearconnect-retirement.md). It has the feature map, the gaps to close (chat `!skip`, social ticker, portrait overlays, guided first-run check), the steps for moving a user's settings, the timeline and draft notice text.
+- [x] **Settings import:** the console's "Moving from PearConnect? → Import" takes a pasted PearConnect `.env` (`app/src/import.rs`). It imports the Pear Desktop address and token (token to the keychain), the TikFinity address (loopback only) and the BetterYTS origin (https only), and reports every other key with the reason it was skipped (tested). PearConnect Desktop's OS-encrypted credentials can't be read, so those users re-enter them.
+- [ ] **Close the gaps:** chat `!skip` for allowlisted users, social ticker, portrait overlay layouts, guided first-run check.
 - [ ] **Retire:** a last PearConnect release that points to BetterYTS Stream. _Waiting on the owner's go._
 
 ### Carried from Phase 4 (waiting on the owner)
@@ -34,4 +35,5 @@ Phase 5 goal: BetterYTS Stream is easy to install and keep current on every plat
 - Paid requests: provider choice and legal review.
 
 ### Release
+- [x] **Release 0.4.0 draft verified** (2026-12-01): the `.msi`, setup `.exe` and `.deb` match their `.sha256` files (`sha256sum -c` now works directly). Still a draft; the owner publishes.
 - [ ] **Release 0.5.0:** tag `stream-desktop-v0.5.0`, verify the draft's checksums, and publish when the owner says so.
