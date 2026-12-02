@@ -582,6 +582,13 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	const url = new URL(req.url);
 	const path = url.pathname.replace(/\/{2,}/g, "/").replace(/(.)\/$/, "$1");
 
+	// Redirect public .html aliases to the canonical extensionless routes. This avoids duplicate
+	// crawl targets while preserving the human-readable discovery pages at their canonical URLs.
+	if (path === "/llms.html" || path === "/robots.html" || path === "/sitemap.html") {
+		const target = path.slice(0, -5);
+		return new Response(null, { status: 301, headers: { Location: new URL(target, url.origin).toString(), "Cache-Control": "public, max-age=86400" } });
+	}
+
 	if (path.startsWith("/auth/google/") || path.startsWith("/api/auth/google/")) return googleAuth(req, url, path);
 	// Which sign-ins this deployment has (the site and app hide the rest).
 	if (path === "/api/auth/config") return json({ google: !!googleConfig(env), spotify: !!spotifyClientId(env), spotifyClientId: spotifyClientId(env) }, 200, 300);

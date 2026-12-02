@@ -13,7 +13,7 @@ export default defineConfig({
 			notFoundHandling: "none",
 			// The front page goes through the Worker so search URLs (/?q=…) get their own
 			// <title>, canonical and noindex tags. Every other asset is served directly.
-			runWorkerFirst: ["/", "/app/update.json"],
+			runWorkerFirst: ["/", "/app/update.json", "/llms.html", "/robots.html", "/sitemap.html"],
 		},
 		domains: ["yts.foulfoxhacks.dev"],
 		// One public host only: a second copy on *.workers.dev would be duplicate content for search engines.
