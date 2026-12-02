@@ -65,7 +65,8 @@ jobs:
       - name: Collect installers and checksums
         run: |
           mkdir -p out
-          find target/release/bundle -type f \( -name "*.msi" -o -name "*-setup.exe" -o -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) -exec cp {} out/ \;
+          find target/release/bundle -type f \( -name "*.msi" -o -name "*-setup.exe" -o -name "*.deb" -o -name "*.rpm" -o -name "BetterYTS*.AppImage" \) -exec cp {} out/ \;
+          # (BetterYTS*.AppImage: the bundler also leaves its linuxdeploy tool AppImages under bundle/.)
           ls out | grep -q . || { echo "no installers were produced"; exit 1; }
           # GitHub turns spaces in asset names into dots; name files that way so `sha256sum -c` works.
           cd out
