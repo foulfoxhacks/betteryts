@@ -681,6 +681,13 @@ dialog::backdrop { background: rgb(0 0 0 / 0.75); }
 	:root:not([data-theme="dark"]) .announce { color: #fff3e4; }
 }
 
+/* The hero remains dark even when the rest of the site follows the device's light theme.
+   Keep its explanatory copy and disclaimer light enough to read over the dark background. */
+@media (prefers-color-scheme: light) {
+	:root:not([data-theme="dark"]) .hero-has-video .hero-subtitle { color: #fff7e7; }
+	:root:not([data-theme="dark"]) .hero-has-video .container > .fine { color: #e8d8c5; }
+}
+
 @media (max-width: 900px) {
 	.features { grid-template-columns: 1fr; }
 	.hero { padding: 56px 0 52px; }
