@@ -44,10 +44,10 @@ removed; removals are forgotten after 180 days.
 <!-- coderabbit-ai-generated-section:v1:07ed9a080e888c56f56af08422c22952b20ea0f163203905604d7cca5f70c3fb -->
 
 3. Rebuild favorites, subscriptions, dislikes, playlists, smart playlists and selected settings from the
-   winners (values come from whichever side has that hash). The website can merge browser watch
-   history (newest first, up to 300) when the vault contains it. Android and desktop keep listening
-   history on the device and ignore remote history. The queue and playback positions are local;
-   full browser backup files can still include the queue.
+   winners (values come from whichever side has that hash). Listening history is device-local and is
+   deliberately excluded from this library vault on every client. The queue and playback positions
+   are local; manual backup files may still include local history and the queue. Cross-device history,
+   when implemented, must use a separate domain-derived encrypted vault with explicit per-device opt-in.
 
 <!-- /coderabbit-ai-generated:v1 -->
 4. If the ledger differs from the vault's, encrypt and PUT with `baseVersion`; on 409, go to 2.
