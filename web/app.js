@@ -14,6 +14,7 @@ import { qrSvg } from "./qr.js";
 import { store } from "./store.js";
 import { music, smartLists } from "./music.js";
 import * as sync from "./sync.js";
+import * as historySync from "./history-sync.js";
 
 initChrome();
 
@@ -1941,6 +1942,7 @@ $("#backup-file").addEventListener("change", async (e) => {
 
 // ---- Sync: end-to-end encrypted, with BetterYTS Music and other browsers (web/sync.js) ----
 const SYNC_KEY = "betteryts.sync.v1";
+const HISTORY_SYNC_KEY = "betteryts.history-sync.v1";
 const syncState = () => {
 	try {
 		return JSON.parse(localStorage.getItem(SYNC_KEY) || "null");
@@ -1959,6 +1961,112 @@ const saveSync = (s) => {
 let syncing = null;
 let erasingSync = false;
 let syncTimer = 0;
+let historySyncing = null;
+let historySyncTimer = 0;
+
+const historyState = () => {
+  try { return JSON.parse(localStorage.getItem(HISTORY_SYNC_KEY) || "null"); }
+  catch { return null; }
+};
+const saveHistoryState = (state) => {
+  try {
+    if (state) localStorage.setItem(HISTORY_SYNC_KEY, JSON.stringify(state));
+    else localStorage.removeItem(HISTORY_SYNC_KEY);
+  } catch { /* history sharing stays off if storage is blocked */ }
+};
+
+function renderHistorySync(error) {
+  const state = historyState();
+  const enabled = !!state?.enabled;
+  const toggle = $("#history-sync-enabled");
+  const status = $("#history-sync-status");
+  const syncButton = $("#history-sync-now");
+  const eraseButton = $("#history-sync-erase");
+  if (!toggle || !status || !syncButton || !eraseButton) return;
+  toggle.checked = enabled;
+  toggle.disabled = !syncState() || erasingSync || !!historySyncing;
+  syncButton.disabled = !enabled || !!historySyncing;
+  eraseButton.disabled = !state?.code || erasingSync || !!historySyncing;
+  status.textContent = error || state?.lastError || (enabled
+    ? (state.lastSync ? "Sharing on · last synced " + new Date(state.lastSync).toLocaleString() : "Sharing on · waiting for first sync")
+    : (state?.code ? "Sharing off on this browser. The uploaded copy remains until you erase it." : "Off. History stays on this browser."));
+}
+
+function scheduleHistorySync() {
+  clearTimeout(historySyncTimer);
+  if (historyState()?.enabled && !historySyncing) historySyncTimer = setTimeout(() => runHistorySync({ quiet: true }), 4000);
+}
+
+async function runHistorySync({ quiet = false } = {}) {
+  const state = historyState();
+  if (!state?.enabled) return;
+  if (historySyncing) return historySyncing;
+  const beforeState = JSON.stringify(state);
+  const entries = store.get().history.filter((entry) => /^[A-Za-z0-9_-]{11}$/.test(entry?.id || "")).slice(0, 300);
+  const beforeEntries = JSON.stringify(entries);
+  const current = () => JSON.stringify(historyState()) === beforeState &&
+    JSON.stringify(store.get().history.filter((entry) => /^[A-Za-z0-9_-]{11}$/.test(entry?.id || "")).slice(0, 300)) === beforeEntries;
+  historySyncing = (async () => {
+    let committed = false;
+    try {
+      const result = await historySync.syncHistoryOnce(state, JSON.parse(beforeEntries), { isCurrent: current });
+      if (!current()) return;
+      const local = store.get();
+      const localOnly = local.history.filter((entry) => String(entry?.id || "").startsWith("local:"));
+      store.replaceAll({ ...local, history: [...result.entries, ...localOnly].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300) });
+      saveHistoryState(state);
+      committed = true;
+      renderHistorySync();
+      if (!quiet && result.changed) toast("Listening history synced");
+    } catch (error) {
+      if (current()) {
+        state.lastError = error.message;
+        saveHistoryState(state);
+        renderHistorySync();
+      }
+    } finally {
+      historySyncing = null;
+      if (!committed && historyState()?.enabled && !current()) scheduleHistorySync();
+    }
+  })();
+  return historySyncing;
+}
+
+$("#history-sync-enabled")?.addEventListener("change", async (event) => {
+  const currentState = historyState();
+  if (event.currentTarget.checked) {
+    const library = syncState();
+    if (!library?.code) {
+      event.currentTarget.checked = false;
+      return renderHistorySync("Turn on library Sync first; history uses the same private sync code but a separate encrypted vault.");
+    }
+    if (!confirm("Share this browser's existing watch history with your other opted-in devices? Only YouTube video IDs and recent-play metadata are included; the history vault is separately encrypted. You can turn sharing off later, but that does not erase the uploaded copy.")) {
+      event.currentTarget.checked = false;
+      return;
+    }
+    saveHistoryState({ code: library.code, enabled: true, version: 0, snapshot: {}, ledger: {}, lastSync: null, lastError: null });
+    renderHistorySync();
+    await runHistorySync();
+  } else if (currentState) {
+    currentState.enabled = false;
+    currentState.lastError = null;
+    saveHistoryState(currentState);
+    renderHistorySync("Sharing is off on this browser. The uploaded copy has not been erased.");
+  }
+});
+
+$("#history-sync-now")?.addEventListener("click", () => runHistorySync());
+$("#history-sync-erase")?.addEventListener("click", async () => {
+  const state = historyState();
+  if (!state?.code || !confirm("Permanently erase the separate shared history copy? Other devices that remain opted in can upload it again. Local history on this browser stays.")) return;
+  try {
+    await historySync.eraseHistoryVault(state.code);
+    saveHistoryState({ ...state, enabled: false, version: 0, snapshot: {}, ledger: {}, lastSync: null, lastError: null });
+    renderHistorySync("Shared history copy erased. Local history remains on this browser.");
+  } catch (error) {
+    renderHistorySync(error.message);
+  }
+});
 
 function renderSync(error) {
 	const s = syncState();
@@ -1969,6 +2077,7 @@ function renderSync(error) {
 	$("#sync-status").textContent = s ? (s.lastSync ? `On · last synced ${new Date(s.lastSync).toLocaleString()}` : "On") : "Off";
 	$("#sync-error").textContent = error || "";
 	$("#sync-error").hidden = !error;
+	renderHistorySync();
 }
 
 function syncInput() {
@@ -2026,6 +2135,12 @@ async function runSync({ quiet = false } = {}) {
 }
 
 function startSync(code) {
+	const sharedHistory = historyState();
+	if (sharedHistory?.enabled && sharedHistory.code !== code) {
+		sharedHistory.enabled = false;
+		sharedHistory.lastError = null;
+		saveHistoryState(sharedHistory);
+	}
 	saveSync({ code, session: crypto.randomUUID(), snapshot: {}, ledger: {} });
 	renderSync();
 	return runSync();
@@ -2051,6 +2166,12 @@ $("#sync-show").addEventListener("click", showSyncCode);
 $("#sync-now").addEventListener("click", () => runSync());
 function turnOffSync() {
 	clearTimeout(syncTimer);
+	const sharedHistory = historyState();
+	if (sharedHistory?.enabled) {
+		sharedHistory.enabled = false;
+		sharedHistory.lastError = null;
+		saveHistoryState(sharedHistory);
+	}
 	saveSync(null);
 	renderSync();
 }
@@ -2072,14 +2193,23 @@ $("#sync-erase").addEventListener("click", async () => {
 	}
 });
 // Sync after local edits (batched), on reconnect, and while the site is open.
-store.onChange(() => { if (!syncing) scheduleSync(); });
-window.addEventListener("online", scheduleSync);
+store.onChange(() => {
+	if (!syncing) scheduleSync();
+	if (!historySyncing) scheduleHistorySync();
+});
+window.addEventListener("online", () => { scheduleSync(); scheduleHistorySync(); });
 window.addEventListener("storage", (e) => {
 	if (e.key === SYNC_KEY || e.key === null) renderSync();
+	if (e.key === HISTORY_SYNC_KEY || e.key === null) renderHistorySync();
 });
 renderSync();
 if (syncState()) runSync({ quiet: true });
-setInterval(() => document.visibilityState === "visible" && runSync({ quiet: true }), 180_000);
+if (historyState()?.enabled) runHistorySync({ quiet: true });
+setInterval(() => {
+	if (document.visibilityState !== "visible") return;
+	runSync({ quiet: true });
+	runHistorySync({ quiet: true });
+}, 180_000);
 
 // ---- Home: the background video loop (only where it's welcome; the poster shows otherwise) ----
 {
