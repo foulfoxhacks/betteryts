@@ -4,7 +4,7 @@
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>Ecosystem — Every BetterYTS Project &amp; Version · BetterYTS by FoulFoxHacks</title>
-		<meta name="description" content="Explore the independent BetterYTS ecosystem: web video discovery, documented API integrations, VRChat packages and the BetterYTS Music Android app." />
+		<meta name="description" content="Explore the independent BetterYTS ecosystem: web video discovery, documented API integrations, VRChat packages and BetterYTS Music for Android and desktop." />
 		<meta name="keywords" content="BetterYTS ecosystem, BetterYTS VRChat, BetterYTS Music, BetterYTS API, VCC packages" />
 		<meta name="author" content="Sammy The Femboy Puppy (FoulFoxHacks)" />
 		<meta name="publisher" content="FoulFoxHacks" />
@@ -73,7 +73,7 @@
 			<div class="container">
 				<p class="breadcrumbs hero-crumbs"><a href="/">Home</a> › Ecosystem</p>
 				<h1 class="hero-title">The BetterYTS ecosystem</h1>
-				<p class="hero-subtitle">An independent collection of video discovery tools, developer APIs, VRChat integrations and the BetterYTS Music Android app. Project versions update live.</p>
+				<p class="hero-subtitle">An independent collection of video discovery tools, developer APIs, VRChat integrations and BetterYTS Music for Android and desktop. Project versions update live.</p>
 			</div>
 		</header>
 
@@ -81,7 +81,7 @@
 			<section class="eco-intro" aria-labelledby="eco-intro-title">
 				<h2 id="eco-intro-title">One independent platform, multiple ways to use it</h2>
 				<p>BetterYTS is developed and published by FoulFoxHacks. The web application provides video discovery and personal library features; the JSON API documents search, video, channel, playlist and redirect workflows; and the VRChat packages connect world creators to in-world search and compatible player integrations.</p>
-				<p>BetterYTS Music extends the project to Android with background playback, lyrics, imports and shared listening features. Each component has its own source, version information and documentation so users and developers can choose only the parts they need.</p>
+				<p>BetterYTS Music extends the project to Android and desktop with native playback controls, lyrics and an optional encrypted library sync code. Each component has its own source, version information and documentation so users and developers can choose only the parts they need.</p>
 				<p>BetterYTS is an independent third-party project. It is not affiliated with or endorsed by YouTube, Google or VRChat. Video content and playback remain subject to the source provider's availability, terms and player behavior.</p>
 			</section>
 			<div class="eco-grid">
@@ -105,11 +105,13 @@
 					<div class="eco-links"><a class="button small primary" href="vcc://vpm/addRepo?url=https%3A%2F%2Fvpm.foulfoxhacks.dev%2Findex.json">Add to VCC</a> <a class="button small secondary" href="https://vpm.foulfoxhacks.dev" target="_blank" rel="noopener">Package listing <svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7h-2V6.4l-9.3 9.3-1.4-1.4L17.6 5H14zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" /></svg></a> <a class="button small secondary" href="https://github.com/foulfoxhacks/betteryts-vrchat" target="_blank" rel="noopener">Source <svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7h-2V6.4l-9.3 9.3-1.4-1.4L17.6 5H14zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" /></svg></a></div>
 				</section>
 				<section class="eco-card" id="music">
-					<p class="eyebrow">Android app · beta</p>
-					<h2>BetterYTS Music <span class="ver" data-version="music">v0.9.2</span></h2>
-					<p>A YouTube Music-style app on the BetterYTS core: background play, synced lyrics, Spotify import, plugins and Listen Together rooms with people on this site and in VRChat. It updates itself: new versions are checked against this app's signing key and a SHA-256 checksum before they install.</p>
-					<div class="eco-links" data-app-download hidden>
-						<a class="button small primary" data-app-apk href="#">Download APK</a>
+					<p class="eyebrow">Android · Windows · Linux</p>
+					<h2>BetterYTS Music</h2>
+					<p>Android has background playback and an in-app updater for sideload builds. Windows and Linux use a native desktop player with media controls and tray support. Web and Music can share supported library data using the same Sync code.</p>
+					<p class="fine">Android APK version: <span class="ver" data-version="music">unavailable</span>. Queues and Music listening history remain on their device.</p>
+					<div class="eco-links">
+						<span data-app-download hidden><a class="button small primary" data-app-apk>Download APK</a></span>
+						<a class="button small secondary" href="https://github.com/foulfoxhacks/betteryts-music/releases/latest">All release files</a>
 					</div>
 					<p class="fine eco-sha" data-app-sha hidden></p>
 				</section>

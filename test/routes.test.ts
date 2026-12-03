@@ -212,3 +212,19 @@ test("routes: library sync uploads and erases through the Worker (not blocked as
 	assert.equal((await call(path, { headers })).status, 200);
 	assert.equal((await call(path, { method: "DELETE", headers })).status, 200);
 });
+
+test("routes: ecosystem uses the updater version and does not cache release lookup failures", async () => {
+	upstream = (url) => {
+		if (url.endsWith("index.json")) return Response.json({ packages: {} });
+		if (url.endsWith("SHA256SUMS.txt")) return new Response(`${"a".repeat(64)}  app-sideload-release.apk\n`);
+		if (url.endsWith("BUILD-INFO.txt")) return new Response("Version: 9.8.7\nVersionCode: 500\n");
+		if (url.endsWith("app-sideload-release.apk")) return new Response(null, { headers: { "Content-Length": "5000" } });
+		return new Response(null, { status: 404 });
+	};
+	const r = await call("/api/ecosystem");
+	const result = (await r.json()) as { projects: { id: string; version: string }[] };
+	assert.equal(result.projects.find((p) => p.id === "music")?.version, "9.8.7");
+	assert.match(r.headers.get("Cache-Control") ?? "", /s-maxage=600/);
+	upstream = () => new Response(null, { status: 503 });
+	assert.equal((await call("/api/ecosystem")).headers.get("Cache-Control"), "no-store");
+});

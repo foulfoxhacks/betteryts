@@ -72,3 +72,130 @@ test("sync client: a large library (≈1 MB) encrypts and decrypts", async () =>
 	const { iv, data } = await sync.encrypt(SEVENS, big);
 	assert.equal(await sync.decrypt(SEVENS, iv, data), big);
 });
+
+test("sync client: a superseded round neither uploads stale edits nor commits a late response", async () => {
+	const local = { library: { favorites: [{ id: "aaaaaaaaaaa" }] } };
+	for (const changeDuring of ["GET", "PUT"]) {
+		const state = { code: sync.codeOf(SEVENS), snapshot: {}, ledger: {} };
+		const original = structuredClone(state);
+		let current = true;
+		const calls: string[] = [];
+		const server = async (_url: string, init: RequestInit = {}) => {
+			const method = init.method ?? "GET";
+			calls.push(method);
+			if (method === changeDuring) current = false;
+			return method === "GET"
+				? new Response(null, { status: 404 })
+				: Response.json({ data: { version: 1 } });
+		};
+		await assert.rejects(sync.syncOnce(state, local, { fetch: server, isCurrent: () => current }), { name: "AbortError" });
+		assert.deepEqual(state, original, "the previous merge baseline remains available");
+		assert.deepEqual(calls, changeDuring === "GET" ? ["GET"] : ["GET", "PUT"]);
+	}
+});
+
+test("sync client: device queue is kept locally and excluded from the encrypted upload", async () => {
+	const state = { code: sync.codeOf(SEVENS), snapshot: {}, ledger: {} };
+	const local = { library: { queue: [{ id: "aaaaaaaaaaa" }], history: [{ id: "bbbbbbbbbbb", at: 33 }] } };
+	let sent = false;
+	const server = async (_url: string, init: RequestInit = {}) => {
+		if (init.method !== "PUT") return new Response(null, { status: 404 });
+		const { iv, data } = JSON.parse(String(init.body));
+		const upload = JSON.parse(await sync.decrypt(SEVENS, iv, data));
+		assert.equal(upload.backup.library.queue, undefined);
+		assert.deepEqual(upload.backup.library.history, local.library.history, "the existing browser history contract remains");
+		sent = true;
+		return Response.json({ data: { version: 1 } });
+	};
+	const r = await sync.syncOnce(state, local, { fetch: server });
+	assert.equal(sent, true);
+	assert.deepEqual(r.merged.library.queue, local.library.queue);
+});
+
+test("sync client: an erase reports server failure and accepts an already absent vault", async () => {
+	const code = sync.codeOf(SEVENS);
+	await assert.rejects(sync.eraseVault(code, { fetch: async () => new Response(null, { status: 503 }) }), /HTTP 503/);
+	await sync.eraseVault(code, { fetch: async () => new Response(null, { status: 404 }) });
+});
+
+test("a newer encrypted vault is never rewritten by a v1 browser", async () => {
+	const state = { code: sync.codeOf(SEVENS), ledger: { "f:gone": [100, null] }, snapshot: {} };
+	const before = structuredClone(state);
+	const sealed = await sync.encrypt(SEVENS, JSON.stringify({ format: "betteryts-sync", version: 2 }));
+	const methods: string[] = [];
+	const server = async (_url: string, init: RequestInit = {}) => {
+		methods.push(init.method ?? "GET");
+		return Response.json({ data: { ...sealed, version: 8 } });
+	};
+	await assert.rejects(sync.syncOnce(state, { library: {} }, { fetch: server }), /newer version/);
+	assert.deepEqual(methods, ["GET"]);
+	assert.deepEqual(state, before);
+});
+
+const mix = (id: string, track: string, name = "Mix") => ({ id, name, items: [{ id: track }] });
+const library = (...playlists: ReturnType<typeof mix>[]) => ({ library: { playlists } });
+function playlistDevices() {
+	const ns = namespace(SyncVault);
+	const base = "https://fixture.invalid";
+	const fetch = async (url: string, init: RequestInit = {}) => syncRoutes(new Request(url, init), new URL(url).pathname, ns as never);
+	const code = sync.codeOf(sync.newKey());
+	const state = () => ({ code, snapshot: {}, ledger: {} });
+	return { a: state(), b: state(), base, fetch };
+}
+
+test("concurrent playlist edits retain both versions through a stale PUT and a reloaded client", async () => {
+	const { a, b, ...opts } = playlistDevices();
+	const seed = library(mix("p1", "aaaaaaaaaaa"));
+	await sync.syncOnce(a, seed, { ...opts, now: 1000 });
+	await sync.syncOnce(b, seed, { ...opts, now: 1500 });
+	const before = structuredClone(b);
+	const local = library(mix("p1", "bbbbbbbbbbb"));
+	const otherEdit = library(mix("p1", "ccccccccccc", "Trip"));
+	let putCalls = 0;
+	const race = async (url: string, init: RequestInit = {}) => {
+		if (init.method === "PUT" && ++putCalls === 1) await sync.syncOnce(a, otherEdit, { ...opts, now: 3000 });
+		return opts.fetch(url, init);
+	};
+	const r = await sync.syncOnce(b, local, { ...opts, fetch: race, now: 2000 });
+	assert.equal(putCalls, 2);
+	const lists = r.merged.library.playlists;
+	assert.deepEqual(lists.map((p) => [p.id, p.name, p.items[0].id]), [
+		["p1", "Trip", "ccccccccccc"],
+		["679da39f262597d5", "Conflict copy: Mix", "bbbbbbbbbbb"],
+	]);
+	const replay = await sync.syncOnce(before, local, { ...opts, now: 2200 });
+	assert.equal(replay.version, r.version, "a retry with the same winner does not upload or add another copy");
+	assert.equal(replay.merged.library.playlists.length, 2);
+	const peer = await sync.syncOnce(a, otherEdit, { ...opts, now: 4000 });
+	assert.deepEqual(peer.merged.library.playlists.map((p) => p.id).sort(), ["679da39f262597d5", "p1"]);
+});
+
+test("when a concurrent playlist deletion wins, the other edit survives as a copy", async () => {
+	const { a, b, ...opts } = playlistDevices();
+	const seed = library(mix("p1", "aaaaaaaaaaa"));
+	await sync.syncOnce(a, seed, { ...opts, now: 1000 });
+	await sync.syncOnce(b, seed, { ...opts, now: 1100 });
+	await sync.syncOnce(a, library(), { ...opts, now: 3000 });
+	const r = await sync.syncOnce(b, library(mix("p1", "bbbbbbbbbbb")), { ...opts, now: 2000 });
+	assert.equal(r.merged.library.playlists.length, 1);
+	assert.notEqual(r.merged.library.playlists[0].id, "p1");
+	assert.equal(r.merged.library.playlists[0].items[0].id, "bbbbbbbbbbb");
+});
+
+test("a full library pauses the round before a conflict copy can displace a playlist", async () => {
+	const { a, b, ...opts } = playlistDevices();
+	const rest = Array.from({ length: 99 }, (_, i) => mix(`rest${i}`, "aaaaaaaaaaa"));
+	const seed = library(mix("p1", "aaaaaaaaaaa"), ...rest);
+	await sync.syncOnce(a, seed, { ...opts, now: 1000 });
+	await sync.syncOnce(b, seed, { ...opts, now: 1100 });
+	await sync.syncOnce(a, library(mix("p1", "ccccccccccc"), ...rest), { ...opts, now: 3000 });
+	const before = structuredClone(b);
+	const calls: string[] = [];
+	const fetch = (url: string, init: RequestInit = {}) => {
+		calls.push(init.method ?? "GET");
+		return opts.fetch(url, init);
+	};
+	await assert.rejects(sync.syncOnce(b, library(mix("p1", "bbbbbbbbbbb"), ...rest), { ...opts, fetch, now: 2000 }), /no room/);
+	assert.deepEqual(calls, ["GET"]);
+	assert.deepEqual(b, before);
+});
