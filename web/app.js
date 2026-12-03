@@ -2025,6 +2025,9 @@ async function runHistorySync({ quiet = false } = {}) {
       if (!quiet && result.changed) toast("Listening history synced");
     } catch (error) {
       if (current()) {
+        // Do not leave a device opted in with no accepted initial baseline. Otherwise a device
+        // whose first upload failed could recreate a shared vault after another device erased it.
+        if (state.version === 0 && state.lastSync == null) state.enabled = false;
         state.lastError = error.message;
         saveHistoryState(state);
         renderHistorySync();
