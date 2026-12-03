@@ -46,9 +46,9 @@ removed; removals are forgotten after 180 days.
 3. Rebuild favorites, subscriptions, dislikes, playlists, smart playlists and selected settings from the
    winners (values come from whichever side has that hash). Listening history is device-local and is
    deliberately excluded from this library vault on every client. The queue and playback positions
-   are local; manual backup files may still include local history and the queue. Browser watch history
-   has a separate domain-derived encrypted vault with explicit per-browser opt-in. Native Music clients
-   still keep history local until their matching integration is released.
+   are local; manual backup files may still include local history and the queue. Browser and Music
+   clients share watch/listening history only through the separate domain-derived encrypted vault,
+   with explicit opt-in on each browser or app installation. Local-file plays remain local.
 
 <!-- /coderabbit-ai-generated:v1 -->
 4. If the ledger differs from the vault's, encrypt and PUT with `baseVersion`; on 409, go to 2.
@@ -85,7 +85,7 @@ The browser implementation uses the same sync code only as input to a different 
 - auth secret = SHA-256("betteryts-history:auth:" + key hex)
 - AES-256-GCM key = SHA-256("betteryts-history:enc:" + key hex), with the derived history vault ID as associated data.
 
-The result is a different Durable Object and ciphertext key. It cannot read or rewrite the existing library vault, and an older v1 client will never discover history in the library payload. Browser history sharing is off by default and must be enabled separately on each browser. Enabling it uploads that browser's current recent YouTube history; disabling it stops future writes but does not erase the server copy. Erasure is a separate explicit action.
+The result is a different Durable Object and ciphertext key. It cannot read or rewrite the existing library vault, and an older v1 client will never discover history in the library payload. History sharing is off by default and must be enabled separately on each browser or Music installation. Enabling it uploads that device's current recent YouTube history; disabling it stops future writes but does not erase the server copy. Erasure is a separate explicit action. Local-file plays and listening statistics remain local.
 
 History payload: `{ "format": "betteryts-history", "version": 1, "entries": [ ... ], "ledger": { "h:<videoId>": [logicalTime, playedAt|null] } }`. Only valid 11-character YouTube video IDs are accepted. The shared list is limited to the newest 300 unique entries.
 
