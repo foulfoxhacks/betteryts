@@ -214,6 +214,27 @@ test("existing library sync preserves browser history locally without uploading 
 	assert.equal(uploaded.backup.library.history, undefined);
 	assert.deepEqual(result.merged.library.history, localHistory, "the browser keeps its unshared history");
 });
+test("library sync never imports legacy history from the v1 library vault", async () => {
+	const state = { code: sync.codeOf(SEVENS), snapshot: {}, ledger: {} };
+	const legacy = [{ id: "bbbbbbbbbbb", title: "Old shared watch", channel: "Artist", at: 456 }];
+	const sealed = await sync.encrypt(SEVENS, JSON.stringify({
+		format: sync.FORMAT,
+		version: 1,
+		backup: { library: { history: legacy, favorites: [], playlists: [], subscriptions: [], disliked: [] } },
+		ledger: {},
+	}));
+	const calls: string[] = [];
+	const server = async (_url: string, init: RequestInit = {}) => {
+		calls.push(init.method ?? "GET");
+		if ((init.method ?? "GET") === "GET") return Response.json({ data: { version: 9, ...sealed } });
+		throw new Error("A legacy history entry must not cause a library-vault write");
+	};
+	const local = { library: { history: [] } };
+	const result = await sync.syncOnce(state, local, { fetch: server });
+	assert.deepEqual(result.merged.library.history, [], "legacy remote history is never imported");
+	assert.deepEqual(calls, ["GET"], "ignoring legacy history does not rewrite the vault");
+});
+
 test("history merge preserves an offline deletion and another device's new play", async () => {
 	const { mergeHistory } = await import("../web/history-sync.js");
 	const a = { id: "aaaaaaaaaaa", at: 100 }, b = { id: "bbbbbbbbbbb", at: 200 };

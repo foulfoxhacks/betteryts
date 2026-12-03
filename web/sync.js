@@ -193,11 +193,10 @@ export function compose(ledger, local, remote) {
 	out.library.subscriptions = ordered("c:", L.subscriptions);
 	out.library.disliked = ordered("d:", L.disliked);
 	out.library.playlists = ordered("p:", L.playlists);
-	const seen = new Set();
-	out.library.history = [...arr(L.history), ...arr(remote?.library?.history)]
-		.sort((a, b) => (b?.at ?? 0) - (a?.at ?? 0))
-		.filter((h) => !seen.has(h?.id) && seen.add(h?.id))
-		.slice(0, 300);
+	// History is excluded from the library vault on every client. Preserve this browser's
+	// existing local entries, but deliberately ignore legacy v1 vaults that may still contain
+	// pre-separation browser history. Cross-device history only comes from history-sync.js.
+	out.library.history = arr(L.history).slice(0, 300);
 	out.music = { ...(out.music ?? {}), smart: live("s:").map(([, v]) => v) };
 	const st = ledger.settings?.[1] ? pick("settings", ledger.settings[1]) : null;
 	if (st) {

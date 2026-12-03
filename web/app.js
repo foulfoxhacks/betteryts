@@ -1983,11 +1983,15 @@ function renderHistorySync(error) {
   const status = $("#history-sync-status");
   const syncButton = $("#history-sync-now");
   const eraseButton = $("#history-sync-erase");
-  if (!toggle || !status || !syncButton || !eraseButton) return;
+  const resetButton = $("#history-sync-reset");
+  if (!toggle || !status || !syncButton || !eraseButton || !resetButton) return;
   toggle.checked = enabled;
   toggle.disabled = !syncState() || erasingSync || erasingHistory;
   syncButton.disabled = !enabled || !!historySyncing || erasingHistory;
   eraseButton.disabled = !state?.code || erasingSync || !!historySyncing || erasingHistory;
+  const erasedVault = /history vault is missing or was erased/i.test(state?.lastError || "");
+  resetButton.hidden = !enabled || !erasedVault;
+  resetButton.disabled = !enabled || !erasedVault || !!historySyncing || erasingHistory;
   status.textContent = error || state?.lastError || (enabled
     ? (state.lastSync ? "Sharing on · last synced " + new Date(state.lastSync).toLocaleString() : "Sharing on · waiting for first sync")
     : (state?.code ? "Sharing off on this browser. The uploaded copy remains until you erase it." : "Off. History stays on this browser."));
@@ -2021,6 +2025,9 @@ async function runHistorySync({ quiet = false } = {}) {
       if (!quiet && result.changed) toast("Listening history synced");
     } catch (error) {
       if (current()) {
+        // Do not leave a device opted in with no accepted initial baseline. Otherwise a device
+        // whose first upload failed could recreate a shared vault after another device erased it.
+        if (state.version === 0 && state.lastSync == null) state.enabled = false;
         state.lastError = error.message;
         saveHistoryState(state);
         renderHistorySync();
@@ -2046,7 +2053,12 @@ $("#history-sync-enabled")?.addEventListener("change", async (event) => {
       event.currentTarget.checked = false;
       return;
     }
-    saveHistoryState({ code: library.code, enabled: true, version: 0, snapshot: {}, ledger: {}, lastSync: null, lastError: null });
+    // Preserve this browser's last accepted baseline when sharing was merely turned off.
+    // Resetting it here would lose deletions made while sharing was paused.
+    const nextState = currentState?.code === library.code
+      ? { ...currentState, enabled: true, lastError: null }
+      : { code: library.code, enabled: true, version: 0, snapshot: {}, ledger: {}, lastSync: null, lastError: null };
+    saveHistoryState(nextState);
     renderHistorySync();
     await runHistorySync();
   } else if (currentState) {
@@ -2055,6 +2067,21 @@ $("#history-sync-enabled")?.addEventListener("change", async (event) => {
     saveHistoryState(currentState);
     renderHistorySync("Sharing is off on this browser. The uploaded copy has not been erased.");
   }
+});
+
+$("#history-sync-reset")?.addEventListener("click", async () => {
+  const state = historyState();
+  if (!state?.enabled || !/history vault is missing or was erased/i.test(state.lastError || "")) return;
+  if (!confirm("Start a new shared history vault? This resets this browser's old sync baseline and uploads its current recent YouTube history. Other devices that still show a missing-vault error must reset their baseline too. Local history stays on this browser.")) return;
+  state.version = 0;
+  state.snapshot = {};
+  state.ledger = {};
+  state.lastSync = null;
+  state.lastError = null;
+  state.enabled = true;
+  saveHistoryState(state);
+  renderHistorySync();
+  await runHistorySync();
 });
 
 $("#history-sync-now")?.addEventListener("click", () => runHistorySync());
