@@ -39,8 +39,39 @@ removed; removals are forgotten after 180 days.
    ledger with the current time (removed keys with `null`).
 2. GET the vault (404 = empty), decrypt, merge ledgers: per key the newest entry wins (ties: present
    beats removed, then the larger hash).
-3. Rebuild favorites, subscriptions, dislikes, playlists, smart playlists and hidden lists from the
-   winners (values come from whichever side has that hash); history is the union of both, newest
-   first, 300 entries. The queue isn't synced.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:07ed9a080e888c56f56af08422c22952b20ea0f163203905604d7cca5f70c3fb -->
+
+3. Rebuild favorites, subscriptions, dislikes, playlists, smart playlists and selected settings from the
+   winners (values come from whichever side has that hash). The website can merge browser watch
+   history (newest first, up to 300) when the vault contains it. Android and desktop keep listening
+   history on the device and ignore remote history. The queue and playback positions are local;
+   full browser backup files can still include the queue.
+
+<!-- /coderabbit-ai-generated:v1 -->
 4. If the ledger differs from the vault's, encrypt and PUT with `baseVersion`; on 409, go to 2.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b8c0b44d2833d6d520e9c09d3b9866bdd87ee7ea4e04d4bf617bccf6229aba93 -->
+
 5. Save the new snapshot and ledger; apply the merged library locally.
+
+## Concurrent playlist edits
+
+When the local and vault versions both differ from the last synced playlist, the existing winner
+rule still decides the original playlist. The updated client adds the other version as an ordinary
+playlist named “Conflict copy: …”. If a deletion wins, only the edited version survives as a copy.
+If a deletion loses, there is no additional playlist to copy. Copies contain only tracks that are
+eligible for Sync.
+
+The ID is derived from the playlist key, losing hash and winning hash, so retrying a completed write
+with the same winner does not add another copy. This uses the existing v1 backup and ledger; older
+clients can read copies but do not create them. Without a shared baseline, Sync uses the original
+winner rule. This does not merge individual edits within a playlist.
+
+Sync stops without saving if keeping the copy would exceed 100 playlists or a version of the
+conflicting playlist exceeds the web limit of 500 items. Back up both libraries before freeing
+space or shortening a playlist, then retry Sync.
+
+<!-- /coderabbit-ai-generated:v1 -->

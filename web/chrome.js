@@ -82,12 +82,13 @@ export function initChrome() {
 /** /ecosystem: the Music app's download button and checksum, from the in-app updater's manifest. */
 function fillAppDownload() {
 	const box = document.querySelector("[data-app-download]");
-	if (!box) return;
-	fetch("/app/update.json", { cache: "no-cache" })
+	if (!box) return Promise.resolve(null);
+	return fetch("/app/update.json", { cache: "no-cache" })
 		.then((r) => (r.ok ? r.json() : null))
 		.then((m) => {
 			const url = m?.apk?.url;
-			if (typeof url !== "string" || !url.startsWith(`${location.origin}/app/`) && !url.startsWith("https://yts.foulfoxhacks.dev/app/")) return;
+			if (typeof m?.versionName !== "string" || !/^[\w.-]{1,20}$/.test(m.versionName) ||
+				typeof url !== "string" || (!url.startsWith(`${location.origin}/app/`) && !url.startsWith("https://yts.foulfoxhacks.dev/app/"))) return null;
 			const a = box.querySelector("[data-app-apk]");
 			a.href = new URL(url).pathname;
 			a.textContent = `Download APK · v${m.versionName} · ${(m.apk.size / 1048576).toFixed(1)} MB`;
@@ -95,22 +96,25 @@ function fillAppDownload() {
 			const sha = document.querySelector("[data-app-sha]");
 			sha.textContent = `SHA-256 ${m.apk.sha256} · signed by ${String(m.signerSha256).slice(0, 16)}… · Android 8+. After this one, the app updates itself.`;
 			sha.hidden = false;
+			for (const el of document.querySelectorAll('[data-version="music"]')) el.textContent = `v${m.versionName}`;
+			return m.versionName;
 		})
 		.catch(() => {
-			/* no published build yet: the button stays hidden */
+			return null; // No usable manifest: leave the standalone releases link.
 		});
 }
 
 function fillVersions() {
-	fillAppDownload();
+	const apkVersion = fillAppDownload();
 	const build = typeof __BUILD__ === "string" ? __BUILD__ : "dev";
 	for (const el of document.querySelectorAll("[data-build]")) el.textContent = build;
 	if (!document.querySelector("[data-version], [data-packages]")) return;
 	fetch("/api/ecosystem")
 		.then((r) => (r.ok ? r.json() : null))
-		.then((eco) => {
+		.then(async (eco) => {
 			if (!eco?.projects) return;
 			for (const p of eco.projects) {
+				if (p.id === "music" && await apkVersion) continue;
 				for (const el of document.querySelectorAll(`[data-version="${p.id}"]`)) {
 					if (p.version) el.textContent = `v${p.version}`;
 				}

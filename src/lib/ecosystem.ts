@@ -1,10 +1,8 @@
 // The BetterYTS ecosystem: every project, its current version and where to get it.
 // yts.foulfoxhacks.dev is the hub; the footer of every page and /ecosystem read /api/ecosystem.
 //
-// Versions: the site and API come from this file (bump SITE_VERSION on release). The Music app's
-// repo is private, so MUSIC_VERSION is bumped here when it ships (keep it equal to versionName in
-// betteryts-music/android/app/build.gradle.kts). VRChat package versions are read live from the
-// VPM listing, so they're never out of date.
+// Web and API use SITE_VERSION. The Music version comes from its updater, with MUSIC_VERSION
+// as a last resort. VRChat package versions are read from the VPM listing.
 
 export const SITE_VERSION = "1.1.1";
 export const MUSIC_VERSION = "0.9.2";
@@ -96,9 +94,9 @@ export function ecosystem(listing: unknown | null, build = "dev"): { hub: string
 			{
 				id: "music",
 				name: "BetterYTS Music",
-				kind: "Android app (beta)",
+				kind: "Android, Windows and Linux",
 				version: MUSIC_VERSION,
-				description: "A YouTube Music-style app on the BetterYTS core: background play, synced lyrics, Spotify import and Listen Together rooms.",
+				description: "Native playback controls and an optional encrypted library shared with BetterYTS Web. This version identifies the Android APK.",
 				url: "/ecosystem#music",
 			},
 		],

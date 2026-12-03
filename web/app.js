@@ -1956,54 +1956,89 @@ const saveSync = (s) => {
 		/* storage blocked: sync stays off */
 	}
 };
-let syncing = false;
+let syncing = null;
+let erasingSync = false;
 let syncTimer = 0;
 
 function renderSync(error) {
 	const s = syncState();
 	$("#sync-off").hidden = !!s;
 	$("#sync-on").hidden = !s;
+	for (const id of ["#sync-create", "#sync-join"]) $(id).disabled = erasingSync;
 	if (!s) $("#sync-code").hidden = true;
 	$("#sync-status").textContent = s ? (s.lastSync ? `On · last synced ${new Date(s.lastSync).toLocaleString()}` : "On") : "Off";
 	$("#sync-error").textContent = error || "";
 	$("#sync-error").hidden = !error;
 }
 
+function syncInput() {
+	const { favorites, playlists, subscriptions, disliked, history } = store.get();
+	const { hiddenChannels, hiddenWords, skip } = settings;
+	return { format: "betteryts-backup", version: 1, site: "web",
+		settings: { hiddenChannels, hiddenWords, skip },
+		library: { favorites, playlists, subscriptions, disliked, history },
+		music: { smart: music.get().smart },
+	};
+}
+
+function scheduleSync() {
+	clearTimeout(syncTimer);
+	if (syncState() && !erasingSync) syncTimer = setTimeout(() => runSync({ quiet: true }), 4000);
+}
+
 async function runSync({ quiet = false } = {}) {
 	const s = syncState();
-	if (!s || syncing) return;
-	syncing = true;
-	try {
-		const local = buildBackup({ settings, library: store.get(), plugins: community.all(), version: "web", music: music.get() });
-		const r = await sync.syncOnce(s, local);
-		saveSync(s);
-		if (r.changed) {
-			const clean = cleanLibrary(r.merged.library);
-			store.replaceAll({ ...clean, queue: store.get().queue });
-			for (const k of ["hiddenChannels", "hiddenWords"]) if (typeof r.merged.settings?.[k] === "string") settings[k] = r.merged.settings[k];
-			if (r.merged.settings?.skip && typeof r.merged.settings.skip === "object") settings.skip = { ...settings.skip, ...r.merged.settings.skip };
-			saveSettings();
-			music.save(r.merged.music ?? {});
-			if (!quiet) toast("Synced");
+	if (!s || erasingSync) return;
+	if (syncing) return syncing;
+	const before = JSON.stringify(s);
+	const snapshot = JSON.stringify(syncInput());
+	const sameSession = () => JSON.stringify(syncState()) === before;
+	const sameLibrary = () => JSON.stringify(syncInput()) === snapshot;
+	syncing = (async () => {
+		let committed = false;
+		try {
+			const r = await sync.syncOnce(s, JSON.parse(snapshot), { isCurrent: () => sameSession() && sameLibrary() });
+			if (!sameSession() || !sameLibrary()) return;
+			if (r.changed) {
+				const current = store.get();
+				const clean = cleanLibrary(r.merged.library);
+				const localSources = new Map(current.playlists.map((p) => [p.id, p.source]));
+				for (const p of clean.playlists) if (localSources.has(p.id)) p.source = localSources.get(p.id);
+				for (const k of ["hiddenChannels", "hiddenWords"]) if (typeof r.merged.settings?.[k] === "string") settings[k] = r.merged.settings[k];
+				if (r.merged.settings?.skip && typeof r.merged.settings.skip === "object") settings.skip = { ...settings.skip, ...r.merged.settings.skip };
+				saveSettings();
+				music.save(r.merged.music ?? {});
+				store.replaceAll({ ...clean, queue: current.queue });
+				if (!quiet) toast("Synced");
+			}
+			saveSync(s);
+			committed = true;
+			renderSync();
+		} catch (ex) {
+			if (sameSession() && sameLibrary()) renderSync(ex.message);
+		} finally {
+			syncing = null;
+			// Only retry if this round was superseded; network errors wait for manual or periodic retry.
+			if (!committed && (!sameSession() || !sameLibrary())) scheduleSync();
 		}
-		renderSync();
-	} catch (ex) {
-		renderSync(ex.message);
-	} finally {
-		syncing = false;
-	}
+	})();
+	return syncing;
+}
+
+function startSync(code) {
+	saveSync({ code, session: crypto.randomUUID(), snapshot: {}, ledger: {} });
+	renderSync();
+	return runSync();
 }
 
 $("#sync-create").addEventListener("click", () => {
-	saveSync({ code: sync.codeOf(sync.newKey()), snapshot: {}, ledger: {} });
-	runSync().then(() => showSyncCode());
+	startSync(sync.codeOf(sync.newKey())).then(() => showSyncCode());
 });
 $("#sync-join").addEventListener("click", () => {
 	const key = sync.parseCode($("#sync-code-input").value);
 	if (!key) return renderSync("That isn't a sync code (it starts with BTS1-)");
-	saveSync({ code: sync.codeOf(key), snapshot: {}, ledger: {} });
 	$("#sync-code-input").value = "";
-	runSync();
+	startSync(sync.codeOf(key));
 });
 function showSyncCode() {
 	const s = syncState();
@@ -2014,19 +2049,33 @@ function showSyncCode() {
 }
 $("#sync-show").addEventListener("click", showSyncCode);
 $("#sync-now").addEventListener("click", () => runSync());
-$("#sync-leave").addEventListener("click", async () => {
-	const s = syncState();
-	if (!s) return;
-	const erase = confirm("Turn off sync in this browser?\n\nOK also deletes the synced copy from the server (other devices keep their own libraries). Cancel keeps it.");
-	if (erase) await sync.eraseVault(s.code).catch(() => {});
+function turnOffSync() {
+	clearTimeout(syncTimer);
 	saveSync(null);
 	renderSync();
+}
+$("#sync-leave").addEventListener("click", turnOffSync);
+$("#sync-erase").addEventListener("click", async () => {
+	const s = syncState();
+	if (!s || !confirm("Delete the synced copy from the server and turn Sync off here? Your local library stays. Other devices with this code can upload again.")) return;
+	erasingSync = true;
+	turnOffSync();
+	try {
+		await syncing; // If a PUT already started, let it settle before erasing.
+		await sync.eraseVault(s.code);
+		renderSync();
+	} catch (ex) {
+		renderSync(`Sync is off in this browser. ${ex.message}.`);
+	} finally {
+		erasingSync = false;
+		for (const id of ["#sync-create", "#sync-join"]) $(id).disabled = false;
+	}
 });
-// Sync after local changes (a few seconds later, batched), when the page opens, and every few minutes.
-store.onChange(() => {
-	if (!syncState() || syncing) return;
-	clearTimeout(syncTimer);
-	syncTimer = setTimeout(() => runSync({ quiet: true }), 4000);
+// Sync after local edits (batched), on reconnect, and while the site is open.
+store.onChange(() => { if (!syncing) scheduleSync(); });
+window.addEventListener("online", scheduleSync);
+window.addEventListener("storage", (e) => {
+	if (e.key === SYNC_KEY || e.key === null) renderSync();
 });
 renderSync();
 if (syncState()) runSync({ quiet: true });
@@ -2446,6 +2495,7 @@ settingsDlg.addEventListener("change", (e) => {
 	}
 	if (el.dataset.community) community.setEnabled(el.dataset.community, el.checked);
 	saveSettings();
+	if (el.dataset.skip || ["hiddenChannels", "hiddenWords"].includes(el.dataset.setting)) scheduleSync();
 	if (el.dataset.setting === "partyName") room?.setName(settings.partyName || "Guest");
 	applyPlugins();
 	if (["hideShorts", "dearrow", "region", "hiddenChannels", "hiddenWords"].includes(el.dataset.setting) && state.q && currentView === "results") runSearch();

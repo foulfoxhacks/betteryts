@@ -119,6 +119,8 @@ function settingsText(st) {
 	return `${str(st?.hiddenChannels)}|${str(st?.hiddenWords)}|${skip.join(",")}`;
 }
 
+const playlistHash = (p) => fnv(`${str(p.name)}\n${arr(p.items).map((t) => str(t?.id)).join(",")}`);
+
 /** key → [hash, value]. f: liked, c: subscriptions, p: playlists, d: disliked, s: smart, settings. */
 export function items(backup) {
 	const m = new Map();
@@ -127,7 +129,7 @@ export function items(backup) {
 		for (const v of arr(list)) if (str(v?.id)) m.set(prefix + v.id, ["1", v]);
 	}
 	for (const p of arr(lib.playlists)) {
-		if (str(p?.id)) m.set("p:" + p.id, [fnv(`${str(p.name)}\n${arr(p.items).map((t) => str(t?.id)).join(",")}`), p]);
+		if (str(p?.id)) m.set("p:" + p.id, [playlistHash(p), p]);
 	}
 	for (const r of arr(backup?.music?.smart)) {
 		const name = str(r?.name).toLowerCase();
@@ -205,46 +207,90 @@ export function compose(ledger, local, remote) {
 	return out;
 }
 
+// Preserve the losing contents of a known playlist changed on both sides. Copies are ordinary
+// v1 playlists and have a stable ID in case a write lands but this device cannot save the result.
+async function preservePlaylistConflicts(state, mine, remoteBackup, remoteLedger, merged, result, now) {
+	const remote = items(remoteBackup);
+	const playlists = result.library.playlists;
+	for (const [k, [, remoteHash]] of Object.entries(remoteLedger)) {
+		if (!k.startsWith("p:")) continue;
+		const baseline = state.snapshot?.[k] ?? state.ledger?.[k]?.[1];
+		// undefined means we have no common baseline. null is a known deletion.
+		if (baseline === undefined) continue;
+		const localHash = mine.get(k)?.[0] ?? null;
+		if (localHash === baseline || remoteHash === baseline || localHash === remoteHash) continue;
+		const winner = merged[k]?.[1] ?? null;
+		const [losingHash, item] = winner === localHash ? [remoteHash, remote.get(k)] : [localHash, mine.get(k)];
+		if (losingHash === null) continue; // A deletion has no playlist content to preserve.
+		if (!item || item[0] !== losingHash) throw new Error("A conflicting playlist couldn't be read. Back up the libraries on both devices before retrying Sync.");
+		const id = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(JSON.stringify(["playlist-conflict", k, losingHash, winner]))))).slice(0, 16);
+		const name = "Conflict copy: " + Array.from(str(item[1].name)).slice(0, 32).join("");
+		const copy = { id, name, items: arr(item[1].items), createdAt: now };
+		const key = "p:" + id, hash = playlistHash(copy);
+		const existing = playlists.find((p) => p.id === id);
+		const kept = merged[key]?.[1] === hash && existing && playlistHash(existing) === hash;
+		// The backup readers accept 100 playlists; web additionally accepts only 500 items per playlist.
+		const winningItems = winner === localHash ? mine.get(k)?.[1].items : remote.get(k)?.[1].items;
+		if (playlists.length + (kept ? 0 : 1) > 100 || copy.items.length > 500 || arr(winningItems).length > 500) {
+			throw new Error("Sync paused: there is no room to keep both playlist versions. Back up both libraries and free playlist space before retrying.");
+		}
+		if (kept) continue;
+		if (Object.hasOwn(merged, key) || existing) throw new Error("Sync paused: a playlist conflict copy has already been changed or deleted. Back up both libraries before resolving the conflict.");
+		merged[key] = [now, hash];
+		playlists.push(copy);
+	}
+}
+
 // ---------------------------------------------------------------- network round trip
 
 /**
  * One sync. `state` = { code, version, snapshot, ledger } (persisted by the caller); `local` is this
  * browser's backup object. Returns { merged, changed, version }; throws on network/server errors.
  */
-export async function syncOnce(state, local, { fetch: f = fetch, now = Date.now(), base = "" } = {}) {
+export async function syncOnce(state, local, { fetch: f = fetch, now = Date.now(), base = "", isCurrent = () => true } = {}) {
+	const check = () => {
+		if (!isCurrent()) throw new DOMException("The library or sync settings changed during sync", "AbortError");
+	};
 	const key = parseCode(state.code);
 	if (!key) throw new Error("Sync isn't set up in this browser");
 	const url = `${base}/api/sync/${await vaultId(key)}`;
 	const headers = { Authorization: `Bearer ${await authOf(key)}`, "Content-Type": "application/json" };
 	const mine = items(local);
-	state.ledger = updateLedger(state.ledger ?? {}, state.snapshot ?? {}, mine, now);
+	const ledger = updateLedger({ ...state.ledger }, state.snapshot ?? {}, mine, now);
 	for (let attempt = 0; attempt < 3; attempt++) {
+		check();
 		const res = await f(url, { headers, cache: "no-store" });
 		const body = await res.json().catch(() => ({}));
 		let remoteVersion = 0, remoteBackup = {}, remoteLedger = {};
 		if (res.ok) {
 			const payload = JSON.parse(await decrypt(key, body.data.iv, body.data.data));
-			if (payload.format !== FORMAT) throw new Error("The synced library is from a newer version; reload the page");
+			if (payload.format !== FORMAT || payload.version !== 1) throw new Error("The synced library is from a newer version; reload the page");
 			remoteVersion = body.data.version;
 			remoteBackup = payload.backup ?? {};
 			remoteLedger = payload.ledger ?? {};
 		} else if (res.status !== 404) {
 			throw new Error(body?.error?.message || `Sync failed (HTTP ${res.status})`);
 		}
-		const merged = prune(mergeLedgers(state.ledger, remoteLedger), now);
+		check();
+		const merged = prune(mergeLedgers(ledger, remoteLedger), now);
 		const result = compose(merged, local, remoteBackup);
+		await preservePlaylistConflicts(state, mine, remoteBackup, remoteLedger, merged, result, now);
 		const mergedItems = items(result);
 		const sig = (m) => [...m].map(([k, [h]]) => `${k}=${h}`).sort().join(";");
 		const changed = sig(mergedItems) !== sig(mine) || JSON.stringify(result.library?.history) !== JSON.stringify(local.library?.history);
 		let version = remoteVersion;
 		if (remoteVersion === 0 || JSON.stringify(sortKeys(merged)) !== JSON.stringify(sortKeys(remoteLedger))) {
-			const sealed = await encrypt(key, JSON.stringify({ format: FORMAT, version: 1, backup: result, ledger: merged }));
+			const upload = { ...result, library: { ...result.library } };
+			delete upload.library.queue; // Queue is device-local; full backups still include it.
+			const sealed = await encrypt(key, JSON.stringify({ format: FORMAT, version: 1, backup: upload, ledger: merged }));
+			check();
 			const put = await f(url, { method: "PUT", headers, body: JSON.stringify({ ...sealed, baseVersion: remoteVersion }) });
 			const pb = await put.json().catch(() => ({}));
 			if (put.status === 409) continue;
 			if (!put.ok) throw new Error(pb?.error?.message || `Sync failed (HTTP ${put.status})`);
 			version = pb.data.version;
 		}
+		check();
 		state.version = version;
 		state.ledger = merged;
 		state.snapshot = Object.fromEntries([...mergedItems].map(([k, [h]]) => [k, h]));
@@ -261,5 +307,6 @@ function sortKeys(o) {
 export async function eraseVault(code, { fetch: f = fetch, base = "" } = {}) {
 	const key = parseCode(code);
 	if (!key) return;
-	await f(`${base}/api/sync/${await vaultId(key)}`, { method: "DELETE", headers: { Authorization: `Bearer ${await authOf(key)}` } });
+	const res = await f(`${base}/api/sync/${await vaultId(key)}`, { method: "DELETE", headers: { Authorization: `Bearer ${await authOf(key)}` } });
+	if (!res.ok && res.status !== 404) throw new Error(`Could not erase the synced copy (HTTP ${res.status})`);
 }

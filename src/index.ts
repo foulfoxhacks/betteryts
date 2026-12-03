@@ -383,25 +383,27 @@ function appUpdate(origin: string, ctx: ExecutionContext): Promise<Response> {
 }
 
 async function apiEcosystem(origin: string, ctx: ExecutionContext): Promise<Response> {
-	return cached(`ecosystem/${BUILD}`, ctx, async () => {
-		let listing: unknown = null;
-		try {
-			const r = await fetch(VPM_LISTING, { headers: { Accept: "application/json" }, cf: { cacheTtl: 3600 } });
-			if (r.ok) listing = await r.json();
-		} catch {
-			/* listing unreachable: VRChat version shows as unknown */
-		}
+	return cached(`ecosystem/v2/${BUILD}`, ctx, async () => {
+		const [listing, update] = await Promise.all([
+			(async () => {
+				try {
+					const r = await fetch(VPM_LISTING, { headers: { Accept: "application/json" }, cf: { cacheTtl: 3600 } });
+					return r.ok ? await r.json() : null;
+				} catch {
+					return null;
+				}
+			})(),
+			appUpdate(origin, ctx).catch(() => null),
+		]);
 		const eco = ecosystem(listing, BUILD);
-		// The Music app's version is whatever the in-app updater announces (the live manifest).
-		try {
-			const r = await appUpdate(origin, ctx);
-			const m = r.ok ? ((await r.json()) as { versionName?: unknown }) : null;
-			const music = eco.projects.find((p) => p.id === "music");
-			if (music && typeof m?.versionName === "string" && /^[\w.-]{1,20}$/.test(m.versionName)) music.version = m.versionName;
-		} catch {
-			/* keep the built-in version */
-		}
-		return json(eco, 200, listing ? 3600 : 300);
+		const m = update?.ok ? await update.json().catch(() => null) as { versionName?: unknown } | null : null;
+		const music = eco.projects.find((p) => p.id === "music");
+		const version = m?.versionName;
+		const hasVersion = typeof version === "string" && /^[\w.-]{1,20}$/.test(version);
+		if (music && hasVersion) music.version = version;
+		// Keep the existing project schema and fallback version, but don't cache a failed release lookup.
+		const fresh = hasVersion && !update?.headers.has("X-Update-Fallback");
+		return json(eco, 200, fresh ? (listing ? 600 : 300) : 0);
 	});
 }
 
