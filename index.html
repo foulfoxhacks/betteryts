@@ -685,6 +685,15 @@
 					</div>
 					<p id="sync-code" class="fine sync-code" hidden></p>
 					<p id="sync-error" class="import-error" role="alert" hidden></p>
+					<div class="history-sync-controls">
+						<label class="toggle"><input type="checkbox" id="history-sync-enabled" /> Share listening history with opted-in devices</label>
+						<p class="fine">Optional and separately encrypted. Shares up to 300 recent YouTube plays. Existing history is never uploaded until you enable this on the device. Turning sharing off stops future uploads but does not erase the server copy.</p>
+						<p id="history-sync-status" class="fine" role="status">Off. History stays on this browser.</p>
+						<div class="backup-actions">
+							<button type="button" class="button small secondary" id="history-sync-now" disabled>Sync history now</button>
+							<button type="button" class="button small secondary" id="history-sync-erase" disabled>Erase shared history copy</button>
+						</div>
+					</div>
 				</fieldset>
 				<fieldset>
 					<legend>Backup</legend>
