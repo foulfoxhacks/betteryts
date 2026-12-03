@@ -1963,6 +1963,7 @@ let erasingSync = false;
 let syncTimer = 0;
 let historySyncing = null;
 let historySyncTimer = 0;
+let erasingHistory = false;
 
 const historyState = () => {
   try { return JSON.parse(localStorage.getItem(HISTORY_SYNC_KEY) || "null"); }
@@ -1984,9 +1985,9 @@ function renderHistorySync(error) {
   const eraseButton = $("#history-sync-erase");
   if (!toggle || !status || !syncButton || !eraseButton) return;
   toggle.checked = enabled;
-  toggle.disabled = !syncState() || erasingSync;
-  syncButton.disabled = !enabled || !!historySyncing;
-  eraseButton.disabled = !state?.code || erasingSync || !!historySyncing;
+  toggle.disabled = !syncState() || erasingSync || erasingHistory;
+  syncButton.disabled = !enabled || !!historySyncing || erasingHistory;
+  eraseButton.disabled = !state?.code || erasingSync || !!historySyncing || erasingHistory;
   status.textContent = error || state?.lastError || (enabled
     ? (state.lastSync ? "Sharing on · last synced " + new Date(state.lastSync).toLocaleString() : "Sharing on · waiting for first sync")
     : (state?.code ? "Sharing off on this browser. The uploaded copy remains until you erase it." : "Off. History stays on this browser."));
@@ -2059,13 +2060,27 @@ $("#history-sync-enabled")?.addEventListener("change", async (event) => {
 $("#history-sync-now")?.addEventListener("click", () => runHistorySync());
 $("#history-sync-erase")?.addEventListener("click", async () => {
   const state = historyState();
-  if (!state?.code || !confirm("Permanently erase the separate shared history copy? Other devices that remain opted in can upload it again. Local history on this browser stays.")) return;
+  if (!state?.code || historySyncing || erasingHistory || !confirm("Permanently erase the separate shared history copy? Other devices must turn sharing off and explicitly enable it again before creating a new shared copy. Local history on this browser stays.")) return;
+  erasingHistory = true;
+  // Disable this browser before waiting for any in-flight request. Its isCurrent guard then
+  // prevents a late response from committing a baseline or applying history after the erase.
+  state.enabled = false;
+  state.lastError = null;
+  saveHistoryState(state);
+  renderHistorySync();
   try {
+    const pending = historySyncing;
+    if (pending) await pending;
     await historySync.eraseHistoryVault(state.code);
     saveHistoryState({ ...state, enabled: false, version: 0, snapshot: {}, ledger: {}, lastSync: null, lastError: null });
-    renderHistorySync("Shared history copy erased. Local history remains on this browser.");
+    renderHistorySync("Shared history copy erased. Other devices must explicitly re-enable sharing to create a new copy.");
   } catch (error) {
+    state.lastError = error.message;
+    saveHistoryState(state);
     renderHistorySync(error.message);
+  } finally {
+    erasingHistory = false;
+    renderHistorySync();
   }
 });
 
