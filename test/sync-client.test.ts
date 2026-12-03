@@ -199,3 +199,29 @@ test("a full library pauses the round before a conflict copy can displace a play
 	assert.deepEqual(calls, ["GET"]);
 	assert.deepEqual(b, before);
 });
+
+test("history merge preserves an offline deletion and another device's new play", async () => {
+	const { mergeHistory } = await import("../web/history-sync.js");
+	const a = { id: "aaaaaaaaaaa", at: 100 }, b = { id: "bbbbbbbbbbb", at: 200 };
+	const seed = mergeHistory({}, [a], [], {}, 1000);
+	const remote = mergeHistory(seed, [a, b], seed.entries, seed.ledger, 1500);
+	const offline = mergeHistory(seed, [], remote.entries, remote.ledger, 2000);
+	assert.deepEqual(offline.entries, [b]);
+	assert.deepEqual(offline.ledger, { "h:aaaaaaaaaaa": [2000, null], "h:bbbbbbbbbbb": [1500, "200"] });
+	assert.deepEqual(seed.entries, [a], "the shared baseline remains intact");
+	assert.throws(() => mergeHistory({}, [], [], { "h:aaaaaaaaaaa": [10, "100"] }, 1000), /missing/);
+});
+
+test("history merge limits the shared set and rejects malformed ledger entries", async () => {
+	const { mergeHistory } = await import("../web/history-sync.js");
+	const local = Array.from({ length: 301 }, (_, n) => ({ id: String(n).padStart(11, "0"), at: n }));
+	const merged = mergeHistory({}, local, [], {}, 1000);
+	assert.equal(merged.entries.length, 300);
+	assert.equal(merged.snapshot["h:00000000000"], undefined);
+	assert.equal(merged.ledger["h:00000000000"], undefined);
+	const cleared = mergeHistory(merged, [], merged.entries, merged.ledger, 2000);
+	assert.equal(cleared.entries.length, 0);
+	assert.ok(Object.values(cleared.ledger).every(([, hash]) => hash === null));
+	assert.throws(() => mergeHistory({}, [], [], { "h:aaaaaaaaaaa": [10, "01"] }, 1000), /Invalid history ledger/);
+	assert.throws(() => mergeHistory({}, [], [], { "h:aaaaaaaaaaa": [10, 1] }, 1000), /Invalid history ledger/);
+});
