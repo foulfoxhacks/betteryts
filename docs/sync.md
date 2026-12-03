@@ -46,8 +46,9 @@ removed; removals are forgotten after 180 days.
 3. Rebuild favorites, subscriptions, dislikes, playlists, smart playlists and selected settings from the
    winners (values come from whichever side has that hash). Listening history is device-local and is
    deliberately excluded from this library vault on every client. The queue and playback positions
-   are local; manual backup files may still include local history and the queue. Cross-device history,
-   when implemented, must use a separate domain-derived encrypted vault with explicit per-device opt-in.
+   are local; manual backup files may still include local history and the queue. Browser watch history
+   has a separate domain-derived encrypted vault with explicit per-browser opt-in. Native Music clients
+   still keep history local until their matching integration is released.
 
 <!-- /coderabbit-ai-generated:v1 -->
 4. If the ledger differs from the vault's, encrypt and PUT with `baseVersion`; on 409, go to 2.
