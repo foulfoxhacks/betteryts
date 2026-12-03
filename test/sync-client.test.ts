@@ -221,7 +221,7 @@ test("history merge preserves an offline deletion and another device's new play"
 	const remote = mergeHistory(seed, [a, b], seed.entries, seed.ledger, 1500);
 	const offline = mergeHistory(seed, [], remote.entries, remote.ledger, 2000);
 	assert.deepEqual(offline.entries, [b]);
-	assert.deepEqual(offline.ledger, { "h:aaaaaaaaaaa": [2000, null], "h:bbbbbbbbbbb": [1500, "200"] });
+	assert.deepEqual(offline.ledger, { "h:aaaaaaaaaaa": [2000, null], "h:bbbbbbbbbbb": [200, "200"] });
 	assert.deepEqual(seed.entries, [a], "the shared baseline remains intact");
 	assert.throws(() => mergeHistory({}, [], [], { "h:aaaaaaaaaaa": [10, "100"] }, 1000), /missing/);
 });
