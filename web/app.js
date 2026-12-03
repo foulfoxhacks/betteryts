@@ -2002,10 +2002,10 @@ async function runHistorySync({ quiet = false } = {}) {
   if (!state?.enabled) return;
   if (historySyncing) return historySyncing;
   const beforeState = JSON.stringify(state);
-  const entries = store.get().history.filter((entry) => /^[A-Za-z0-9_-]{11}$/.test(entry?.id || "")).slice(0, 300);
+  const entries = store.get().history.filter((entry) => /^[A-Za-z0-9_-]{11}$/.test(entry?.id || "")).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300);
   const beforeEntries = JSON.stringify(entries);
   const current = () => JSON.stringify(historyState()) === beforeState &&
-    JSON.stringify(store.get().history.filter((entry) => /^[A-Za-z0-9_-]{11}$/.test(entry?.id || "")).slice(0, 300)) === beforeEntries;
+    JSON.stringify(store.get().history.filter((entry) => /^[A-Za-z0-9_-]{11}$/.test(entry?.id || "")).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 300)) === beforeEntries;
   historySyncing = (async () => {
     let committed = false;
     try {
@@ -2160,7 +2160,7 @@ function showSyncCode() {
 	const s = syncState();
 	if (!s) return;
 	const el = $("#sync-code");
-	el.textContent = `${s.code} — enter it in BetterYTS Music (Settings › Sync) or another browser. Anyone with it can read your synced library.`;
+	el.textContent = `${s.code} — enter it in BetterYTS Music (Settings › Sync) or another browser. Anyone with it can read your synced library and any separate history vault you explicitly enable.`;
 	el.hidden = false;
 }
 $("#sync-show").addEventListener("click", showSyncCode);
