@@ -5,7 +5,7 @@
 // Tombstones are not age-pruned. At the safety cap we pause instead of allowing a stale device to
 // resurrect a deletion. The 300-entry shared cap is independent of the native 500-entry local cap.
 
-import { mergeLedgers, parseCode, updateLedger } from "./sync.js";
+import { mergeLedgers, parseCode } from "./sync.js";
 
 export const HISTORY_FORMAT = "betteryts-history";
 export const MAX_SHARED_HISTORY = 300;
@@ -92,7 +92,19 @@ export function mergeHistory(state, localEntries, remoteEntries, remoteLedger, n
   // including a small backwards adjustment to the device wall clock.
   const logicalNow = Math.max(now, localMeta.greatest + 1, remoteMeta.greatest + 1);
   if (!Number.isSafeInteger(logicalNow)) throw new Error("History sync paused: logical clock exhausted");
-  const mine = updateLedger(structuredClone(oldLedger), oldSnapshot, local, logicalNow);
+  const mine = structuredClone(oldLedger);
+  // New/replayed entries retain their actual play time. This is intentional: an old history
+  // entry arriving from a long-offline device must not outrank a deletion merely because this
+  // device is syncing now. A genuinely new play gets a newer "at" value and can win normally.
+  for (const [key, [playedAt]] of local) {
+    if (oldSnapshot[key] !== playedAt) {
+      const eventTime = Number(playedAt);
+      const previous = mine[key];
+      if (!previous || eventTime > previous[0]) mine[key] = [eventTime, playedAt];
+    }
+  }
+  // Deletions use a logical time newer than every change already observed.
+  for (const key of Object.keys(oldSnapshot)) if (!local.has(key)) mine[key] = [logicalNow, null];
   const ledger = mergeLedgers(mine, remoteLedger);
 
   const live = [];
