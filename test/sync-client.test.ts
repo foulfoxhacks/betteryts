@@ -103,7 +103,7 @@ test("sync client: device queue is kept locally and excluded from the encrypted 
 		const { iv, data } = JSON.parse(String(init.body));
 		const upload = JSON.parse(await sync.decrypt(SEVENS, iv, data));
 		assert.equal(upload.backup.library.queue, undefined);
-		assert.deepEqual(upload.backup.library.history, local.library.history, "the existing browser history contract remains");
+		assert.equal(upload.backup.library.history, undefined, "history never piggybacks on the shared library vault");
 		sent = true;
 		return Response.json({ data: { version: 1 } });
 	};
@@ -198,4 +198,19 @@ test("a full library pauses the round before a conflict copy can displace a play
 	await assert.rejects(sync.syncOnce(b, library(mix("p1", "bbbbbbbbbbb"), ...rest), { ...opts, fetch, now: 2000 }), /no room/);
 	assert.deepEqual(calls, ["GET"]);
 	assert.deepEqual(b, before);
+});
+test("existing library sync preserves browser history locally without uploading it", async () => {
+	const state = { code: sync.codeOf(SEVENS), snapshot: {}, ledger: {} };
+	const localHistory = [{ id: "aaaaaaaaaaa", at: 123, title: "Local watch" }];
+	const local = { library: { favorites: [], playlists: [], subscriptions: [], disliked: [], history: localHistory } };
+	let uploaded;
+	const server = async (_url: string, init: RequestInit = {}) => {
+		if (init.method !== "PUT") return new Response(null, { status: 404 });
+		const { iv, data } = JSON.parse(String(init.body));
+		uploaded = JSON.parse(await sync.decrypt(SEVENS, iv, data));
+		return Response.json({ data: { version: 1 } });
+	};
+	const result = await sync.syncOnce(state, local, { fetch: server });
+	assert.equal(uploaded.backup.library.history, undefined);
+	assert.deepEqual(result.merged.library.history, localHistory, "the browser keeps its unshared history");
 });

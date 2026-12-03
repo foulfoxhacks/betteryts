@@ -282,6 +282,7 @@ export async function syncOnce(state, local, { fetch: f = fetch, now = Date.now(
 		if (remoteVersion === 0 || JSON.stringify(sortKeys(merged)) !== JSON.stringify(sortKeys(remoteLedger))) {
 			const upload = { ...result, library: { ...result.library } };
 			delete upload.library.queue; // Queue is device-local; full backups still include it.
+		delete upload.library.history; // Listening history uses a separate opt-in vault; never piggyback on library sync.
 			const sealed = await encrypt(key, JSON.stringify({ format: FORMAT, version: 1, backup: upload, ledger: merged }));
 			check();
 			const put = await f(url, { method: "PUT", headers, body: JSON.stringify({ ...sealed, baseVersion: remoteVersion }) });
