@@ -151,6 +151,10 @@ export async function syncHistoryOnce(state, localEntries, { fetch: f = fetch, n
       version = data.version;
       remoteEntries = payload.entries;
       remoteLedger = payload.ledger ?? {};
+    } else if (get.status === 404 && Number(state.version || 0) > 0) {
+      // The server may have expired an idle vault or another device may have erased it. Never
+      // recreate it from a stale local copy: require a deliberate opt-in/reset instead.
+      throw new Error("The shared history vault is missing or was erased. Review this device's local history, then turn sharing off and explicitly enable it again to create a new shared copy.");
     } else if (get.status !== 404) {
       throw new Error(body?.error?.message || "History sync failed (HTTP " + get.status + ")");
     }
