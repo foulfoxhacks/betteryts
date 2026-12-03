@@ -1984,7 +1984,7 @@ function renderHistorySync(error) {
   const eraseButton = $("#history-sync-erase");
   if (!toggle || !status || !syncButton || !eraseButton) return;
   toggle.checked = enabled;
-  toggle.disabled = !syncState() || erasingSync || !!historySyncing;
+  toggle.disabled = !syncState() || erasingSync;
   syncButton.disabled = !enabled || !!historySyncing;
   eraseButton.disabled = !state?.code || erasingSync || !!historySyncing;
   status.textContent = error || state?.lastError || (enabled
@@ -2026,6 +2026,7 @@ async function runHistorySync({ quiet = false } = {}) {
       }
     } finally {
       historySyncing = null;
+      renderHistorySync();
       if (!committed && historyState()?.enabled && !current()) scheduleHistorySync();
     }
   })();
