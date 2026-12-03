@@ -43,6 +43,14 @@ test("tombstones do not expire after 180 days and stale copies cannot resurrect 
   assert.equal(stale.ledger["h:aaaaaaaaaaa"][1], null);
 });
 
+test("a real re-play can supersede a deletion, but an old replay cannot", () => {
+  const tombstone = { ledger: { "h:aaaaaaaaaaa": [500, null] }, snapshot: {} };
+  const oldReplay = history.mergeHistory(tombstone, [{ ...a, at: 400 }], [], tombstone.ledger, 1000);
+  assert.equal(oldReplay.entries.length, 0);
+  const newReplay = history.mergeHistory(tombstone, [{ ...a, at: 600 }], [], tombstone.ledger, 1000);
+  assert.deepEqual(newReplay.entries, [{ ...a, at: 600 }]);
+});
+
 test("the 300-entry shared cap turns evictions into durable tombstones", () => {
   const entries = Array.from({ length: 301 }, (_, n) => ({ id: String(n).padStart(11, "0"), at: n }));
   const merged = history.mergeHistory({ ledger: {}, snapshot: {} }, entries, [], {}, 1000);
@@ -81,6 +89,16 @@ test("history sharing round-trips through its own ciphertext-only CAS vault", as
     headers: { Authorization: "Bearer " + await librarySync.authOf(KEY) },
   });
   assert.equal(libraryRead.status, 404, "history vault did not claim the library vault");
+});
+
+test("a previously-used vault returning 404 is never recreated from stale local state", async () => {
+  const state = { code: CODE, version: 12, snapshot: { "h:aaaaaaaaaaa": "100" }, ledger: { "h:aaaaaaaaaaa": [100, "100"] } };
+  const before = structuredClone(state);
+  await assert.rejects(history.syncHistoryOnce(state, [a], {
+    fetch: async () => new Response(null, { status: 404 }),
+    now: 1000,
+  }), /vault is missing or was erased/);
+  assert.deepEqual(state, before);
 });
 
 test("CAS conflicts retry and failed erasure is reported", async () => {
