@@ -232,7 +232,7 @@ test("history merge limits the shared set and rejects malformed ledger entries",
 	const merged = mergeHistory({}, local, [], {}, 1000);
 	assert.equal(merged.entries.length, 300);
 	assert.equal(merged.snapshot["h:00000000000"], undefined);
-	assert.equal(merged.ledger["h:00000000000"], undefined);
+	assert.deepEqual(merged.ledger["h:00000000000"], [1000, null], "eviction is remembered as a durable tombstone");
 	const cleared = mergeHistory(merged, [], merged.entries, merged.ledger, 2000);
 	assert.equal(cleared.entries.length, 0);
 	assert.ok(Object.values(cleared.ledger).every(([, hash]) => hash === null));
