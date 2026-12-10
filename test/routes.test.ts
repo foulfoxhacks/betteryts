@@ -305,3 +305,43 @@ test("vrc search: provider throttling stops fallback and preserves readable v1 e
 	assert.match(data.error, /429/);
 	assert.equal(calls, 1);
 });
+
+test("vrc: cached upstream results are reassigned after slot eviction", async () => {
+	const bindings = env as unknown as { VRC_POOL: unknown };
+	const originalPool = bindings.VRC_POOL;
+	const originalCache = Object.getOwnPropertyDescriptor(globalThis, "caches");
+	const store = new Map<string, Response>();
+	const isolated = namespace(VrcPool);
+	bindings.VRC_POOL = isolated;
+	Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: {
+		match: async (key: Request) => store.get(key.url)?.clone(),
+		put: async (key: Request, value: Response) => { store.set(key.url, value.clone()); },
+	} } });
+	try {
+		let calls = 0;
+		upstream = () => {
+			calls++;
+			return Response.json({ contents: [{ videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Test video" }] }, lengthText: { simpleText: "3:00" } } }] });
+		};
+		const path = "/vrc/search?q=" + encodeURIComponent("cache #test & slots");
+		const first = await call(path);
+		const result = await first.json() as { ok: boolean; results: { slot: number; id: string }[] };
+		assert.equal(result.ok, true);
+		assert.equal(first.headers.get("Cache-Control"), "no-store");
+		const old = result.results[0].slot;
+		const pool = isolated.getByName("pool-v1");
+		pool.assign(Array.from({ length: POOL_SIZE }, (_, i) => ({ kind: "video" as const, key: `v:fill-${i}`, payload: "aaaaaaaaaaa" })));
+		assert.notEqual(pool.lookup(old)?.payload, result.results[0].id);
+		const second = await call(path);
+		const data = await second.json() as typeof result;
+		assert.equal(data.ok, true);
+		assert.equal(calls, 1, "upstream results were cached");
+		assert.equal(second.headers.get("Cache-Control"), "no-store");
+		assert.equal((await call(`/vrc/p/${data.results[0].slot}`)).headers.get("Location"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+		assert.ok([...store.keys()].some((key) => new URL(key).searchParams.get("cursor")?.includes("cache #test & slots")), "cache key preserves reserved query characters");
+	} finally {
+		bindings.VRC_POOL = originalPool;
+		if (originalCache) Object.defineProperty(globalThis, "caches", originalCache);
+		else Reflect.deleteProperty(globalThis, "caches");
+	}
+});
