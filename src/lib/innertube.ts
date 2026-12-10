@@ -15,9 +15,11 @@ const CONSENT_COOKIE = "SOCS=CAI; CONSENT=YES+";
 
 export class UpstreamError extends Error {
 	status: number;
-	constructor(message: string, status = 502, readonly upstreamStatus?: number) {
+	readonly upstreamStatus?: number;
+	constructor(message: string, status = 502, upstreamStatus?: number) {
 		super(message);
 		this.status = status;
+		this.upstreamStatus = upstreamStatus;
 	}
 }
 
