@@ -28,16 +28,31 @@ export class VrcPool extends DurableObject<Env> {
 			const now = Date.now();
 			const meta = this.sql.exec<{ v: number }>("SELECT v FROM meta WHERE k = 'next'").toArray()[0];
 			let next = meta ? meta.v : 0;
-			const out: number[] = [];
+			if (new Set(entries.map((e) => e.key)).size > POOL_SIZE) throw new Error("VRChat pool batch exceeds capacity");
+			// Protect all existing slots referenced by this batch before allocating anything.
+			// Otherwise a wraparound can evict a slot returned earlier (or needed later) in this response.
+			const assigned = new Map<string, number>();
+			const reserved = new Set<number>();
 			for (const e of entries) {
 				const existing = this.sql.exec<{ slot: number }>("SELECT slot FROM slots WHERE key = ?", e.key).toArray()[0];
 				if (existing) {
-					this.sql.exec("UPDATE slots SET payload = ?, at = ? WHERE slot = ?", e.payload, now, existing.slot);
-					out.push(existing.slot);
+					assigned.set(e.key, existing.slot);
+					reserved.add(existing.slot);
+				}
+			}
+			const out: number[] = [];
+			for (const e of entries) {
+				const existing = assigned.get(e.key);
+				if (existing !== undefined) {
+					this.sql.exec("UPDATE slots SET payload = ?, at = ? WHERE slot = ?", e.payload, now, existing);
+					out.push(existing);
 					continue;
 				}
+				while (reserved.has(next)) next = (next + 1) % POOL_SIZE;
 				const slot = next;
 				next = (next + 1) % POOL_SIZE;
+				assigned.set(e.key, slot);
+				reserved.add(slot);
 				// REPLACE evicts whatever previously held this slot (the oldest entry on the ring).
 				this.sql.exec(
 					"INSERT OR REPLACE INTO slots (slot, kind, key, payload, at) VALUES (?, ?, ?, ?, ?)",
