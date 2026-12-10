@@ -181,15 +181,25 @@ export async function vrcSlot(slotText: string, env: Env, ctx: ExecutionContext,
 			// No caching: slots are reused on a ring, so a cached redirect could play the wrong video.
 			return redirect(`https://www.youtube.com/watch?v=${entry.payload}`, 0);
 		case "sheet": {
-			const ids = JSON.parse(entry.payload) as string[];
-			return cached(`vrc/sheet/${ids.join(",")}`, ctx, () => renderSheet(ids, env, origin)).catch((err) => {
+			try {
+				const ids: unknown = JSON.parse(entry.payload);
+				if (!Array.isArray(ids) || ids.length < 1 || ids.length > PER_PAGE ||
+					!ids.every((id) => typeof id === "string" && /^[A-Za-z0-9_-]{11}$/.test(id))) {
+					return text("BetterYTS: invalid thumbnail slot. Search again.\n", 404);
+				}
+				// Cache the immutable image by video IDs, not the public mutable pool URL.
+				const image = await cached(`vrc/sheet/${ids.join(",")}`, ctx, () => renderSheet(ids, env, origin));
+				const headers = new Headers(image.headers);
+				headers.set("Cache-Control", "no-store");
+				return new Response(image.body, { status: image.status, headers });
+			} catch (err) {
 				console.error("sheet render failed", err);
 				return text("BetterYTS: thumbnails unavailable\n", 503);
-			});
+			}
 		}
 		case "page": {
-			const cursor = JSON.parse(entry.payload) as PageCursor;
 			try {
+				const cursor = JSON.parse(entry.payload) as PageCursor;
 				return await buildPage(cursor, env, ctx, clientVersion);
 			} catch (err) {
 				return fail(err instanceof Error ? err.message : "Search failed");

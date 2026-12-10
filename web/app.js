@@ -15,6 +15,7 @@ import { store } from "./store.js";
 import { music, smartLists } from "./music.js";
 import * as sync from "./sync.js";
 import * as historySync from "./history-sync.js";
+import { createIframeApiLoader, iframeError } from "./playback.js";
 
 initChrome();
 
@@ -1376,7 +1377,9 @@ $("#pl-protv").addEventListener("click", () => copy(`${location.origin}/vrc/prot
 // ---------------------------------------------------------------------------------------------
 
 const watch = $("#watch");
-let ytReady;
+const loadYouTubeApi = createIframeApiLoader(window, document);
+let playerGeneration = 0;
+let playerReadyTimer = null;
 let player = null;
 let tick = null;
 let watchSeq = 0;
@@ -1388,20 +1391,6 @@ let roomState = null;
 let suppressUntil = 0; // ignore our own player events right after applying remote state
 let lastTick = { t: 0, wall: 0 };
 let pendingPartyVideo = null;
-
-function loadYouTubeApi() {
-	if (window.YT?.Player) return Promise.resolve();
-	ytReady ??= new Promise((resolve, reject) => {
-		window.onYouTubeIframeAPIReady = resolve;
-		const s = h("script", { src: "https://www.youtube.com/iframe_api", async: true });
-		s.onerror = () => {
-			ytReady = undefined;
-			reject(new Error("Couldn't load the YouTube player"));
-		};
-		document.head.append(s);
-	});
-	return ytReady;
-}
 
 function openFromCard(e, item) {
 	if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return; // let new-tab clicks through
@@ -1462,15 +1451,30 @@ async function openWatch(id, item = {}, { start = 0 } = {}) {
 
 async function startPlayer(id, list, seq, start = 0) {
 	destroyPlayer();
+	const generation = playerGeneration;
 	const slot = $("#player-slot");
+	const active = () => generation === playerGeneration && current !== null;
+	const fail = (message, retry = true) => {
+		if (!active()) return;
+		const retryId = current.id;
+		const retrySeq = watchSeq;
+		destroyPlayer();
+		const failureGeneration = playerGeneration;
+		const error = h("div", { class: "player-error", role: "alert" }, h("p", {}, message));
+		if (retry) error.append(h("button", { type: "button", onclick: () => {
+			if (playerGeneration !== failureGeneration || current?.id !== retryId || watchSeq !== retrySeq) return;
+			startPlayer(retryId, room ? null : list, retrySeq, room && roomState ? room.positionOf(roomState) : start);
+		} }, "Retry player"));
+		slot.replaceChildren(error);
+	};
 	slot.replaceChildren(h("div", { id: "player" }));
 	try {
 		await loadYouTubeApi();
 	} catch (err) {
-		slot.replaceChildren(h("div", { class: "player-error" }, err.message));
+		fail(err.message);
 		return;
 	}
-	if (seq !== watchSeq) return;
+	if (!active() || seq !== watchSeq) return;
 	const playerVars = {
 		autoplay: room ? (roomState?.playing ? 1 : 0) : settings.autoplay ? 1 : 0,
 		rel: 0,
@@ -1481,19 +1485,37 @@ async function startPlayer(id, list, seq, start = 0) {
 		...(settings.captions ? { cc_load_policy: 1 } : {}),
 		...(list ? { list, listType: "playlist" } : {}),
 	};
-	player = new window.YT.Player("player", {
-		host: "https://www.youtube-nocookie.com",
-		videoId: id,
-		playerVars,
-		events: {
-			onReady: () => {
-				current.duration = player.getDuration?.() || current.duration;
-				drawSegments();
-				if (room && roomState) applyRoomState(roomState, { force: true });
+	playerReadyTimer = setTimeout(() => fail("YouTube player did not become ready in time."), 15000);
+	try {
+		const instance = new window.YT.Player("player", {
+			host: "https://www.youtube-nocookie.com",
+			videoId: id,
+			playerVars,
+			events: {
+				onReady: (e) => {
+					if (!active()) return;
+					clearTimeout(playerReadyTimer);
+					playerReadyTimer = null;
+					current.duration = e.target.getDuration?.() || current.duration;
+					drawSegments();
+					if (room && roomState) applyRoomState(roomState, { force: true });
+				},
+				onStateChange: (e) => { if (active()) onPlayerState(e); },
+				onError: (e) => {
+					const error = iframeError(e.data);
+					fail(error.message, error.retry);
+				},
+				onAutoplayBlocked: () => {
+					if (active()) toast("Autoplay was blocked. Press play in the video player.");
+				},
 			},
-			onStateChange: onPlayerState,
-		},
-	});
+		});
+		if (!active()) { instance.destroy?.(); return; }
+		player = instance;
+	} catch {
+		fail("YouTube player initialization failed.");
+		return;
+	}
 	clearInterval(tick);
 	lastTick = { t: start, wall: performance.now() };
 	tick = setInterval(skipLoop, 250);
@@ -2605,6 +2627,9 @@ $("#room-add").addEventListener("submit", async (e) => {
 // ---------- Close ----------
 
 function destroyPlayer() {
+	playerGeneration++;
+	clearTimeout(playerReadyTimer);
+	playerReadyTimer = null;
 	clearInterval(tick);
 	tick = null;
 	try {
