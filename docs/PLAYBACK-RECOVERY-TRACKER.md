@@ -1,5 +1,5 @@
 # BetterYTS playback recovery tracker
-Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: implementation / review
+Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phase 1 merged; phase 2 review
 Scope: October 10–December 10; focus November 16–December 10, 2026.
 
 ## Current handoff
@@ -10,16 +10,16 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 | VRC-01 | Live HTTP and actual player baseline | BLOCKED: endpoint retrieval unavailable; runtime untested |
 | VRC-02 | Isolate backend vs external resolver | ACTIVE: static boundary mapped |
 | VRC-03 | Audit media player routing and protocol | REVIEW: source checked |
-| VRC-04 | Repair redirect/cache defects | REVIEW: cache immutable search data, regenerate slots, reject invalid video payload |
-| VRC-05 | Audit Durable Object pool | REVIEW: protect all batch slots against wraparound; minimum lifetime remains open |
-| VRC-06 | Upstream error classification | TODO |
-| VRC-07 | Backend implementation | REVIEW: commits below |
-| VRC-08 | Regression tests | REVIEW: tests added; execution pending |
-| VRC-09 | CI, deployment and rollback | TODO; no deployment |
+| VRC-04 | Repair redirect/cache defects | MERGED: PR #21, CI passed |
+| VRC-05 | Audit Durable Object pool | MERGED: batch reservation; minimum lifetime remains open |
+| VRC-06 | Upstream error classification | REVIEW: 403/429/503 distinguished |
+| VRC-07 | Backend implementation | PHASE 1 MERGED; phase 2 review |
+| VRC-08 | Regression tests | PHASE 1 PASSED; phase 2 tests added |
+| VRC-09 | CI, deployment and rollback | phase 1 main CI passed; deployment unverified |
 | VRC-10 | Verify in-world playback on PC and Quest | BLOCKED: runtime access |
 | VRC-11 | Track official VRChat resolver update | EXTERNAL |
-| BE-01 | Separate liveness, redirect health, upstream and actual playback | TODO |
-| BE-02 | Distinguish temporary metadata errors from missing videos | TODO |
+| BE-01 | Separate liveness, redirect health, upstream and actual playback | REVIEW: read-only pool readiness; external checks pending |
+| BE-02 | Distinguish temporary metadata errors from missing videos | REVIEW |
 | APP-01 | Web IFrame error and autoplay callbacks | QUEUED |
 | APP-02 | Desktop error classification and identity | QUEUED |
 | APP-03 | Android recovery, state, watchdogs and generations | QUEUED |
@@ -46,4 +46,12 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 - [ ] Separate backend restored from actual VRChat playback restored. Do not mark either verified without evidence.
 
 ## Current limitations
-Live retrieval of BetterYTS endpoints failed from this environment (not proof of outage). No VRChat runtime or deployed Worker logs inspected. No actual playback or CI pass claimed. Existing baked slots can still expire between requests under heavy load; protocol-level lease/capacity decision remains open.
+Live retrieval of BetterYTS endpoints failed from this environment (not proof of outage). No VRChat runtime or deployed Worker logs inspected. Phase 1 CI passed on PR and merge SHA; phase 2 CI and actual playback remain unverified. Existing baked slots can still expire between requests under heavy load; protocol-level lease/capacity decision remains open.
+
+## Phase 2 — 2026-12-10
+- PR #21 merged as dbaaac0c014e825839f44dccc7e58f05dd4d5af8. PR CI and provenance succeeded; merge CI run 48547990016 passed typecheck, tests, build, SEO and security checks. No deployment proof.
+- Live HTTP retrieval attempted again for /api/health, /vrc/info and /v/{id}; retrieval unavailable, not proof of outage.
+- 194315a2: retain upstream HTTP status, stop search fallback on 403/429, distinguish provider errors from missing metadata. 404 only when both metadata endpoints explicitly return 404.
+- da66680d / 540a71a3: GET /api/health/vrchat checks Worker and pool read readiness, no-store; 503 on pool failure. YouTube and VRChat playback explicitly not_checked. This is not an end-to-end playback check.
+- e0fd6260: tests for pool failure, provider status and throttling without fallback.
+- Next: verify phase 2 CI, deployment, live redirect response, and actual VRChat playback. Do not claim restoration until observed. Existing official resolver incompatibility remains external.
