@@ -1,5 +1,5 @@
 # BetterYTS playback recovery tracker
-Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–6 merged; production phase 4 HTTP verified; phase 7 merged with CI regression; phase 8 hotfix; runtime playback pending
+Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–8 merged and production HTTP verified; phase 9 deployment guard candidate; runtime playback pending
 Scope: October 10–December 10; focus November 16–December 10, 2026.
 
 ## Current handoff
@@ -11,11 +11,11 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 | VRC-02 | Isolate backend vs external resolver | ACTIVE: HTTP path verified for one test video; in-world comparison pending |
 | VRC-03 | Audit media player routing and protocol | REVIEW: source checked |
 | VRC-04 | Repair redirect/cache defects | MERGED: PR #21, CI passed |
-| VRC-05 | Audit Durable Object pool | MERGED: batch reservation; phase 7 capacity telemetry merged; CI hotfix pending; minimum lifetime open |
+| VRC-05 | Audit Durable Object pool | MERGED: batch reservation; capacity telemetry live; minimum lifetime open |
 | VRC-06 | Upstream error classification | MERGED: 403/429/503 distinguished; hotfix CI passed |
-| VRC-07 | Backend implementation | PHASES 1–6 MERGED; CI passed; phase 7 merged; CI hotfix pending |
-| VRC-08 | Regression tests | PASSED: 118/118 owner tests on phase 4; phase 6 CI green; phase 7 CI failed at typecheck; tests skipped |
-| VRC-09 | CI, deployment and rollback | Production build 2773d66 confirmed; CLI deployment receipt/rollback ID unverified |
+| VRC-07 | Backend implementation | PHASES 1–8 MERGED; CI and production HTTP passed |
+| VRC-08 | Regression tests | PASSED: 127/127 owner tests and CI on phase 8 |
+| VRC-09 | CI, deployment and rollback | Production build 85aa6d3+ confirmed; Cloudflare version 01410cf1-78d1-4396-afaf-ff47f30ee7f0; rollback not tested |
 | VRC-10 | Verify in-world playback on PC and Quest | BLOCKED: runtime access |
 | VRC-11 | Track official VRChat resolver update | EXTERNAL |
 | BE-01 | Separate liveness, redirect health, upstream and actual playback | LIVE VERIFIED: Worker/pool/redirects; external playback untested |
@@ -107,3 +107,13 @@ For runtime testing, compare the same authorized video directly and via /v/VIDEO
 - Exact failure: src/lib/innertube.ts(39,16), TS2345: number | undefined not assignable to number | null. Narrow the timer before clearTimeout; preserve abort/deadline behavior, tests and production configuration.
 - Fast-forwarded test to main before correction. No third branch. Require green exact-head CI before merge and confirm main CI afterward; keep test synchronized. Do not deploy until authorized.
 - Last verified production build remains 2773d66. Phase 6/7 runtime, pool pressure measurements and actual in-world playback remain unverified.
+
+## Phase 9 — production evidence and stale-deploy prevention
+- PR #28 merged as 85aa6d3c7cb3ed9a7d704186d783b4f35038d390; [PR CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48570475925) and [main CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48570946942) passed; both branches synchronized before phase 9.
+- Owner accidentally deployed older checkout 2773d66, removing the newly introduced capacity route. Owner then stashed exact workerd approval, fast-forwarded main to 85aa6d3, reapplied approval, installed dependencies, passed typecheck and all 127 tests, and deployed successfully. No dependency vulnerabilities reported by npm ci. Second stash apply was redundant, not a failed first restore.
+- Cloudflare deployment receipt: current version 01410cf1-78d1-4396-afaf-ff47f30ee7f0; build 85aa6d3+ (local workerd approval). Previous deployment receipt 176ecabc-2582-4d67-9325-672cc06c7417 corresponds to older code, not the current baseline. No rollback attempted.
+- Owner production snapshot: capacity size=20000, used=20000, free=0, recent60s=0, recent600s=0 before search. Three successive observations in the same short period; not representative of peak traffic. A full ring remains reusable. Need peak snapshots before setting retention.
+- 2026-12-10T15:32:32.729Z owner smoke: all six checks passed; Worker 200/202ms, pool 200/62ms, protocol 200/67ms, stable redirect 302/63ms, lucky redirect 302/52ms, search 200 and matching slot 684 redirect 302/799ms. Actual VRChat playback remains not_checked.
+- Deployment guard candidate: npm run deploy requires clean main matching freshly fetched remote main; fails closed if git or remote check fails. Direct cf deploy and old checkouts do not inherit this guard; it is not a replacement for branch protection or deployment authorization.
+- Pin exact workerd@1.20261113.1 install-script approval matching package-lock; no dependency version change. Ignore only root vrchat-diagnostics.json, retaining file locally. Candidate tests verify stale/dirty/test branch and fetch failure rejection. No deployment of phase 9.
+- For intentional updates to tracked production configuration or manifests: commit through test -> main before deploying. Existing ignored release APKs are unaffected. Review ignored assets separately before release.
