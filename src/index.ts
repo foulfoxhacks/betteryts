@@ -31,7 +31,7 @@ import { lrclib, songOf } from "./lib/lyrics.ts";
 import { toProTVPlaylist } from "./lib/protv.ts";
 import { frontPageMeta, rewriteFrontPage } from "./lib/seo.ts";
 import { bestMatch, fetchSpotify, SpotifyError, spotifyRef } from "./lib/spotify.ts";
-import { vrcInfo, vrcSearch, vrcSlot } from "./vrc/handlers.ts";
+import { vrcHealth, vrcInfo, vrcSearch, vrcSlot } from "./vrc/handlers.ts";
 
 export { VrcPool } from "./vrc/pool.ts";
 export { VrcLinks } from "./vrc/links.ts";
@@ -625,6 +625,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	if (path === APK_PATH) return (await apkResponse().catch(() => null)) ?? errorJson("No release APK available right now", 503);
 	if (path === "/api" || path === "/api/") return apiIndex(url.origin);
 	if (path === "/api/health") return json({ ok: true, version: VERSION, build: BUILD });
+	if (path === "/api/health/vrchat") return vrcHealth(env);
 	if (path === "/api/ecosystem") return apiEcosystem(url.origin, ctx);
 	if (path === "/api/openapi.json") return json(openapi(url.origin, VERSION), 200, 3600);
 	if (path === "/api/search") return apiSearch(url, ctx);
