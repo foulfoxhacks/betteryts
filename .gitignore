@@ -11,3 +11,6 @@ dist/
 
 # In-app update APKs (built by betteryts-music/scripts/publish-update.ps1, deployed, not committed)
 public/app/*.apk
+
+# Local playback diagnostic evidence (not production assets)
+/vrchat-diagnostics.json

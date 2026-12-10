@@ -12,10 +12,11 @@
 	"scripts": {
 		"dev": "cf dev",
 		"build": "cf build",
-		"deploy": "cf deploy",
+		"deploy": "node scripts/check-deploy-ready.mjs && cf deploy",
 		"test": "node --import ./test/support/register.mjs --test \"test/*.test.ts\"",
 		"typecheck": "cf workers types && tsc",
-		"check:sitemap": "node scripts/check-sitemap.mjs"
+		"check:sitemap": "node scripts/check-sitemap.mjs",
+		"check:deploy": "node scripts/check-deploy-ready.mjs"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "2.0.0-beta.v.17",
@@ -25,5 +26,8 @@
 	},
 	"overrides": {
 		"ws": "8.23.1"
+	},
+	"allowScripts": {
+		"workerd@1.20261113.1": true
 	}
 }
