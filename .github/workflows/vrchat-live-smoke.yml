@@ -1,0 +1,54 @@
+name: VRChat live backend smoke
+
+# Independent production observation, not a deployment or a substitute for unit CI.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/vrchat-live-smoke.yml'
+      - 'scripts/check-vrchat-playback.mjs'
+  workflow_dispatch:
+    inputs:
+      video_id:
+        description: 'Public test video ID (redirect only; no media downloaded)'
+        required: true
+        default: 'dQw4w9WgXcQ'
+        type: string
+      search_query:
+        description: 'Optional public search query; allocates ordinary pool slots'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - name: Check live HTTP backend
+        env:
+          TEST_VIDEO_ID: ${{ inputs.video_id || 'dQw4w9WgXcQ' }}
+          SEARCH_QUERY: ${{ inputs.search_query || '' }}
+        run: |
+          set -o pipefail
+          if [[ -n "$SEARCH_QUERY" ]]; then
+            node scripts/check-vrchat-playback.mjs "$TEST_VIDEO_ID" --search "$SEARCH_QUERY" | tee vrchat-smoke.json
+          else
+            node scripts/check-vrchat-playback.mjs "$TEST_VIDEO_ID" | tee vrchat-smoke.json
+          fi
+      - name: Save diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vrchat-backend-smoke
+          path: vrchat-smoke.json
+          if-no-files-found: warn
+          retention-days: 7
