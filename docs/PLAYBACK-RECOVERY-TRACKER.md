@@ -1,5 +1,5 @@
 # BetterYTS playback recovery tracker
-Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phase 1 merged; phase 2 merged with CI failure; hotfix in review
+Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–3 merged and green; live validation in review
 Scope: October 10–December 10; focus November 16–December 10, 2026.
 
 ## Current handoff
@@ -12,13 +12,13 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 | VRC-03 | Audit media player routing and protocol | REVIEW: source checked |
 | VRC-04 | Repair redirect/cache defects | MERGED: PR #21, CI passed |
 | VRC-05 | Audit Durable Object pool | MERGED: batch reservation; minimum lifetime remains open |
-| VRC-06 | Upstream error classification | MERGED: 403/429/503 distinguished; CI hotfix required |
-| VRC-07 | Backend implementation | PHASE 1 AND 2 MERGED; hotfix in review |
-| VRC-08 | Regression tests | PHASE 1 PASSED; phase 2 CI failed at module loading; hotfix pending |
-| VRC-09 | CI, deployment and rollback | phase 1 passed; phase 2 main CI failed; deployment unverified |
+| VRC-06 | Upstream error classification | MERGED: 403/429/503 distinguished; hotfix CI passed |
+| VRC-07 | Backend implementation | PHASES 1–3 MERGED; CI passed |
+| VRC-08 | Regression tests | PHASE 3 PASSED; cache eviction regression added in phase 4 |
+| VRC-09 | CI, deployment and rollback | phase 3 main CI passed; manual deployment unverified |
 | VRC-10 | Verify in-world playback on PC and Quest | BLOCKED: runtime access |
 | VRC-11 | Track official VRChat resolver update | EXTERNAL |
-| BE-01 | Separate liveness, redirect health, upstream and actual playback | MERGED: read-only pool readiness; CI hotfix required; external checks pending |
+| BE-01 | Separate liveness, redirect health, upstream and actual playback | MERGED: read-only pool readiness; external checks pending |
 | BE-02 | Distinguish temporary metadata errors from missing videos | REVIEW |
 | APP-01 | Web IFrame error and autoplay callbacks | QUEUED |
 | APP-02 | Desktop error classification and identity | QUEUED |
@@ -46,7 +46,7 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 - [ ] Separate backend restored from actual VRChat playback restored. Do not mark either verified without evidence.
 
 ## Current limitations
-Live retrieval of BetterYTS endpoints failed from this environment (not proof of outage). No VRChat runtime or deployed Worker logs inspected. Phase 1 CI passed on PR and merge SHA; phase 2 PR and merge CI failed due to unsupported TypeScript syntax; actual playback remains unverified. Existing baked slots can still expire between requests under heavy load; protocol-level lease/capacity decision remains open.
+Live retrieval of BetterYTS endpoints failed from this environment (not proof of outage). No VRChat runtime or deployed Worker logs inspected. Phase 1 and phase 3 CI passed on PR and merge SHA. Phase 2's syntax regression is corrected. Actual playback remains unverified. Existing baked slots can still expire between requests under heavy load; protocol-level lease/capacity decision remains open.
 
 ## Phase 2 — 2026-12-10
 - PR #21 merged as dbaaac0c014e825839f44dccc7e58f05dd4d5af8. PR CI and provenance succeeded; merge CI run 48547990016 passed typecheck, tests, build, SEO and security checks. No deployment proof.
@@ -72,3 +72,15 @@ node scripts/check-vrchat-playback.mjs VIDEO_ID --search "test video title"
 ```
 The optional search may allocate normal public slots. The JSON report distinguishes failures and untested checks. It never verifies actual in-world playback.
 For runtime testing, compare the same authorized video directly and via /v/VIDEO_ID; use the report's actual pool video ID for a separate direct-vs-slot comparison. Record first frame/audio and resolver logs; redact credentials and signed CDN URLs.
+
+## Phase 4 — 2026-12-10: independent production validation
+- PR #23 merged as 3dfcc17332398913f572aa95d27d504a83d91920. [PR CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48548908992) and [main CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48555828146) passed; provenance checks passed too. No deployment verified.
+- Repository .github/workflows/ci.yml explicitly states deployments are manual (npm run deploy). Do not infer a release from the merge.
+- curl from this session could not resolve yts.foulfoxhacks.dev; web retrieval also unavailable. This does not prove production DNS is down globally.
+- Official VRChat [2026.4.2p2](https://docs.vrchat.com/docs/vrchat-202642p2) dated Dec 8, build 1955, does not list a resolver update. [Community report](https://feedback.vrchat.com/bug-reports/p/update-bundled-yt-dlp-to-20261206) reports primary extractor failing and fallback sometimes succeeding. No official resolution established.
+- 4fc105bd: independent live smoke workflow, triggered by changes to diagnostic/workflow or manually, read-only token, no media download or deployment. JSON artifact is evidence from the GitHub runner; optional query only on manual invocation.
+- ef07a2f0: encode search cursor in a new cache-key namespace to avoid URL reserved character ambiguity.
+- faf398f9: regression test with actual simulated cache hit, full ring eviction, and reassignment without additional upstream fetch.
+- Readiness endpoint added to OpenAPI.
+- Pool lease remains deferred until traffic/capacity and linking saturation policy are measured; no schema change.
+- Production verification gates: review live smoke artifact, compare reported build to deployment record, manually deploy only with authorization if needed, rerun smoke with optional query, compare direct vs redirected playback in actual VRChat. No claim of successful playback based on HTTP results.

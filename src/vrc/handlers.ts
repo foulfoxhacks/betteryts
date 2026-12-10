@@ -91,7 +91,7 @@ async function buildPage(cursor: PageCursor, env: Env, ctx: ExecutionContext, cl
 	const filters: SearchFilters = { type: "video", sort: cursor.sort, upload: cursor.upload };
 	const opts: ClientOptions = { hl: cursor.hl, gl: cursor.gl, clientVersion };
 	// Cache immutable upstream results, never the mutable baked URL slot assignments.
-	const key = `vrc/source-v2?${JSON.stringify({ ...cursor, offset: 0, clientVersion })}`;
+	const key = `vrc/source-v3?${new URLSearchParams({ cursor: JSON.stringify({ ...cursor, offset: 0, clientVersion }) })}`;
 	const source = await cached(key, ctx, async () => json(await search(cursor.q, filters, opts, cursor.token ?? undefined), 300));
 	const r = (await source.json()) as Awaited<ReturnType<typeof search>>;
 	const { shown, next } = paginate(playable(r.results, cursor), cursor, r.next);
