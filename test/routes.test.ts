@@ -261,3 +261,47 @@ test("vrc: search responses with mutable slots are never cached", async () => {
 	assert.equal(video.headers.get("Location"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
 	assert.equal(video.headers.get("Cache-Control"), "no-store");
 });
+
+test("vrc readiness: checks pool without asserting external playback", async () => {
+	const r = await call("/api/health/vrchat");
+	assert.equal(r.status, 200);
+	assert.equal(r.headers.get("Cache-Control"), "no-store");
+	assert.deepEqual(await r.json(), {
+		ok: true, protocol: 1,
+		checks: { worker: "ok", pool: "ok", youtube: "not_checked", vrchatPlayback: "not_checked" },
+	});
+	const bindings = env as unknown as { VRC_POOL: unknown };
+	const original = bindings.VRC_POOL;
+	try {
+		bindings.VRC_POOL = { getByName: () => ({ stats: () => { throw new Error("offline"); } }) };
+		const failed = await call("/api/health/vrchat");
+		assert.equal(failed.status, 503);
+		assert.equal((await failed.json() as { ok: boolean }).ok, false);
+	} finally {
+		bindings.VRC_POOL = original;
+	}
+});
+
+test("provider failures: metadata errors do not become false 404s", async () => {
+	for (const [upstreamStatus, expected] of [[403, 503], [429, 429], [503, 503], [404, 404]]) {
+		upstream = () => new Response(null, { status: upstreamStatus });
+		const r = await call("/api/video/dQw4w9WgXcQ");
+		assert.equal(r.status, expected);
+		assert.equal(r.headers.get("Cache-Control"), "no-store");
+	}
+	upstream = () => { throw new TypeError("network unavailable"); };
+	assert.equal((await call("/api/video/dQw4w9WgXcQ")).status, 502);
+});
+
+test("vrc search: provider throttling stops fallback and preserves readable v1 error", async () => {
+	let calls = 0;
+	upstream = () => { calls++; return new Response(null, { status: 429 }); };
+	const r = await call("/vrc/search?q=throttling-regression");
+	assert.equal(r.status, 200);
+	assert.equal(r.headers.get("Cache-Control"), "no-store");
+	const data = await r.json() as { v: number; ok: boolean; error: string };
+	assert.equal(data.v, 1);
+	assert.equal(data.ok, false);
+	assert.match(data.error, /429/);
+	assert.equal(calls, 1);
+});
