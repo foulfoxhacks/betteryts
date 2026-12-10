@@ -1,5 +1,5 @@
 # BetterYTS playback recovery tracker
-Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–3 merged and green; live validation in review
+Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–4 merged; production HTTP verified; runtime playback pending
 Scope: October 10–December 10; focus November 16–December 10, 2026.
 
 ## Current handoff
@@ -7,19 +7,19 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 
 | ID | Work | State |
 |---|---|---|
-| VRC-01 | Live HTTP and actual player baseline | BLOCKED: endpoint retrieval unavailable; runtime untested |
-| VRC-02 | Isolate backend vs external resolver | ACTIVE: static boundary mapped |
+| VRC-01 | Live HTTP and actual player baseline | HTTP VERIFIED on owner machine; runtime untested |
+| VRC-02 | Isolate backend vs external resolver | ACTIVE: HTTP path verified for one test video; in-world comparison pending |
 | VRC-03 | Audit media player routing and protocol | REVIEW: source checked |
 | VRC-04 | Repair redirect/cache defects | MERGED: PR #21, CI passed |
 | VRC-05 | Audit Durable Object pool | MERGED: batch reservation; minimum lifetime remains open |
 | VRC-06 | Upstream error classification | MERGED: 403/429/503 distinguished; hotfix CI passed |
-| VRC-07 | Backend implementation | PHASES 1–3 MERGED; CI passed |
-| VRC-08 | Regression tests | PHASE 3 PASSED; cache eviction regression added in phase 4 |
-| VRC-09 | CI, deployment and rollback | phase 3 main CI passed; manual deployment unverified |
+| VRC-07 | Backend implementation | PHASES 1–4 MERGED; CI passed |
+| VRC-08 | Regression tests | PASSED: 118/118 local tests; phase 4 CI green |
+| VRC-09 | CI, deployment and rollback | Production build 2773d66 confirmed; CLI deployment receipt/rollback ID unverified |
 | VRC-10 | Verify in-world playback on PC and Quest | BLOCKED: runtime access |
 | VRC-11 | Track official VRChat resolver update | EXTERNAL |
-| BE-01 | Separate liveness, redirect health, upstream and actual playback | MERGED: read-only pool readiness; external checks pending |
-| BE-02 | Distinguish temporary metadata errors from missing videos | REVIEW |
+| BE-01 | Separate liveness, redirect health, upstream and actual playback | LIVE VERIFIED: Worker/pool/redirects; external playback untested |
+| BE-02 | Distinguish temporary metadata errors from missing videos | MERGED; regression tests pass |
 | APP-01 | Web IFrame error and autoplay callbacks | QUEUED |
 | APP-02 | Desktop error classification and identity | QUEUED |
 | APP-03 | Android recovery, state, watchdogs and generations | QUEUED |
@@ -37,10 +37,10 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 - External: [VRChat resolver report](https://feedback.vrchat.com/bug-reports/p/update-bundled-yt-dlp-to-20261206), [upstream issue](https://github.com/yt-dlp/yt-dlp/issues/18123), [Nov 23 release](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23), [Dec 6 release](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06). Community reports are not proof of universal failure.
 
 ## Acceptance gates
-- [ ] npm test, npm run typecheck, npm run build pass on candidate SHA.
+- [x] npm test, npm run typecheck, npm run build pass on candidate SHA (2773d66, owner Windows checkout; 118 tests passed).
 - [ ] Fresh search returns protocol v1, no-store, valid IDs and slots; slots redirect 302 to matching canonical watch URLs; thumbnail/page/link contracts unaffected.
-- [ ] Test cached upstream result after slot reuse; check for no stale slot assignments.
-- [ ] Verify /api/health, /vrc/info, /vrc/search, /v/{id}, /lucky and /vrc/p/{slot} with VRChat/Unity user agent and no automatic redirect following.
+- [x] Test cached upstream result after slot reuse; simulated cache-hit eviction regression passed.
+- [x] Verify /api/health, /vrc/info, /vrc/search, /v/{id}, /lucky and /vrc/p/{slot} with diagnostic UnityPlayer user agent and no automatic redirect following (owner report 13:50:59Z).
 - [ ] Compare the same authorized test media via direct YouTube URL, BetterYTS stable redirect, fresh pool slot and authorized direct MP4 in VRChat (PC/Quest, AVPro/Unity); record client build, resolver version, error, first frame and audio.
 - [ ] Record pre-deploy SHA, CI run, deployment ID, rollback and post-deploy checks.
 - [ ] Separate backend restored from actual VRChat playback restored. Do not mark either verified without evidence.
@@ -84,3 +84,11 @@ For runtime testing, compare the same authorized video directly and via /v/VIDEO
 - Readiness endpoint added to OpenAPI.
 - Pool lease remains deferred until traffic/capacity and linking saturation policy are measured; no schema change.
 - Production verification gates: review live smoke artifact, compare reported build to deployment record, manually deploy only with authorization if needed, rerun smoke with optional query, compare direct vs redirected playback in actual VRChat. No claim of successful playback based on HTTP results.
+
+## Phase 5 — 2026-12-10: production HTTP verified
+- PR #24 merged as 2773d66ac0e6335bc5d77728b72ed9864cee86ee. [PR CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48556353675) and [main CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48556676988) passed; provenance passed. [Independent live smoke](https://github.com/foulfoxhacks/betteryts/actions/runs/48556354023) passed on earlier production build 3dfcc17, without optional search.
+- Owner Windows checkout at 2773d66: Node 26.13.1, npm 12.2.1, version-specific workerd install-script approval, typecheck passed, 118/118 tests passed, production build passed. Local install audit reported zero vulnerabilities. CLI deployment returned fetch failed; exact deployment receipt and rollback ID not obtained. Production health nevertheless independently reported build 2773d66.
+- Owner production diagnostic at 2026-12-10T13:50:59.477Z: backendHttpPassed=true; vrchatPlayback=not_checked. Worker 200 (170ms), pool readiness 200 (90ms), protocol v1 / 20000 slots (77ms), stable redirect 302 (45ms), lucky redirect 302 (48ms), fresh search 200 and matching slot 684 redirect 302 (316ms). Video ID dQw4w9WgXcQ. Slot is mutable; resolve immediately before any runtime test, do not rely on it indefinitely.
+- Owner independently confirmed /api/health version 1.1.1 build 2773d66, /api/health/vrchat worker/pool ok, and /vrc/info protocol v1 and sheet dimensions 1280x540.
+- Separate local tooling issue: extensionless zero-byte System32 node file shadowed Node command. Explicit node.exe path and session alias worked. Cloudflare API IPv4/IPv6 and Node fetch now return HTTP 404 at API root (transport works); CLI OAuth account verification still unavailable. No credentials or personal paths recorded.
+- Backend HTTP recovery verified for this test case, not proof of actual playback or every search/thumbnail/page/link path in production. Next: same-world direct YouTube vs stable BetterYTS vs fresh pool slot playback and authorized direct MP4 control; capture sanitized runtime logs. No further deploy required for current playback tests.
