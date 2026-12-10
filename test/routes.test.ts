@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import { env } from "cloudflare:workers";
-import { namespace } from "./support/do.ts";
+import { namespace, fakeClock } from "./support/do.ts";
 import { redactUrl } from "../src/lib/http.ts";
 import { VrcPool } from "../src/vrc/pool.ts";
 import { VrcLinks } from "../src/vrc/links.ts";
@@ -381,5 +381,33 @@ test("vrc: immutable thumbnail cache never makes public pool URLs cacheable", as
 		bindings.VRC_POOL = originalPool;
 		if (originalCache) Object.defineProperty(globalThis, "caches", originalCache);
 		else Reflect.deleteProperty(globalThis, "caches");
+	}
+});
+
+test("vrc: aggregate capacity reflects refreshed slots and does not allocate", async () => {
+	const bindings = env as unknown as { VRC_POOL: unknown };
+	const original = bindings.VRC_POOL;
+	const isolated = namespace(VrcPool);
+	bindings.VRC_POOL = isolated;
+	const clock = fakeClock();
+	try {
+		const p = isolated.getByName("pool-v1");
+		assert.deepEqual(p.capacity(), { size: POOL_SIZE, used: 0, free: POOL_SIZE, recent60s: 0, recent600s: 0 });
+		const entry = { kind: "video" as const, key: "v:aaaaaaaaaaa", payload: "aaaaaaaaaaa" };
+		p.assign([entry, { kind: "link", key: "l:test", payload: "test" }]);
+		clock.advance(61000);
+		p.assign([entry]);
+		const response = await call("/api/health/vrchat/pool");
+		assert.equal(response.status, 200);
+		assert.equal(response.headers.get("Cache-Control"), "no-store");
+		assert.deepEqual(await response.json(), { v: 1, ok: true, capacity: { size: POOL_SIZE, used: 2, free: POOL_SIZE - 2, recent60s: 1, recent600s: 2 } });
+		assert.equal(p.stats().next, 2);
+		clock.advance(601000);
+		assert.equal(p.capacity().recent600s, 0);
+		bindings.VRC_POOL = { getByName: () => ({ capacity: () => { throw new Error("offline"); } }) };
+		assert.equal((await call("/api/health/vrchat/pool")).status, 503);
+	} finally {
+		clock.restore();
+		bindings.VRC_POOL = original;
 	}
 });
