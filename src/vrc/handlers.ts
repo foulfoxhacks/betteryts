@@ -145,6 +145,18 @@ export async function vrcHealth(env: Env): Promise<Response> {
 	}), { status: poolReady ? 200 : 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 }
 
+/** Coarse pool pressure for capacity planning, not playback health or a lease guarantee. */
+export async function vrcCapacity(env: Env): Promise<Response> {
+	try {
+		const capacity = await pool(env).capacity();
+		return json({ v: PROTOCOL_VERSION, ok: true, capacity });
+	} catch {
+		return new Response(JSON.stringify({ v: PROTOCOL_VERSION, ok: false, error: "Pool capacity unavailable" }), {
+			status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+		});
+	}
+}
+
 export function vrcInfo(origin: string): Response {
 	return json(
 		{

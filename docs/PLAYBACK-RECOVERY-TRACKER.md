@@ -1,5 +1,5 @@
 # BetterYTS playback recovery tracker
-Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–4 merged; production HTTP verified; runtime playback pending
+Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–6 merged; production phase 4 HTTP verified; phase 7 candidate; runtime playback pending
 Scope: October 10–December 10; focus November 16–December 10, 2026.
 
 ## Current handoff
@@ -11,16 +11,16 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 | VRC-02 | Isolate backend vs external resolver | ACTIVE: HTTP path verified for one test video; in-world comparison pending |
 | VRC-03 | Audit media player routing and protocol | REVIEW: source checked |
 | VRC-04 | Repair redirect/cache defects | MERGED: PR #21, CI passed |
-| VRC-05 | Audit Durable Object pool | MERGED: batch reservation; minimum lifetime remains open |
+| VRC-05 | Audit Durable Object pool | MERGED: batch reservation; phase 7 capacity telemetry candidate; minimum lifetime open |
 | VRC-06 | Upstream error classification | MERGED: 403/429/503 distinguished; hotfix CI passed |
-| VRC-07 | Backend implementation | PHASES 1–4 MERGED; CI passed |
-| VRC-08 | Regression tests | PASSED: 118/118 local tests; phase 4 CI green |
+| VRC-07 | Backend implementation | PHASES 1–6 MERGED; CI passed; phase 7 candidate |
+| VRC-08 | Regression tests | PASSED: 118/118 owner tests on phase 4; phase 6 CI green; phase 7 tests pending |
 | VRC-09 | CI, deployment and rollback | Production build 2773d66 confirmed; CLI deployment receipt/rollback ID unverified |
 | VRC-10 | Verify in-world playback on PC and Quest | BLOCKED: runtime access |
 | VRC-11 | Track official VRChat resolver update | EXTERNAL |
 | BE-01 | Separate liveness, redirect health, upstream and actual playback | LIVE VERIFIED: Worker/pool/redirects; external playback untested |
 | BE-02 | Distinguish temporary metadata errors from missing videos | MERGED; regression tests pass |
-| APP-01 | Web IFrame error and autoplay callbacks | QUEUED |
+| APP-01 | Web IFrame error and autoplay callbacks | MERGED PR #26; browser verification pending |
 | APP-02 | Desktop error classification and identity | QUEUED |
 | APP-03 | Android recovery, state, watchdogs and generations | QUEUED |
 | APP-04 | MediaSession lifecycle / playback service | QUEUED |
@@ -92,3 +92,12 @@ For runtime testing, compare the same authorized video directly and via /v/VIDEO
 - Owner independently confirmed /api/health version 1.1.1 build 2773d66, /api/health/vrchat worker/pool ok, and /vrc/info protocol v1 and sheet dimensions 1280x540.
 - Separate local tooling issue: extensionless zero-byte System32 node file shadowed Node command. Explicit node.exe path and session alias worked. Cloudflare API IPv4/IPv6 and Node fetch now return HTTP 404 at API root (transport works); CLI OAuth account verification still unavailable. No credentials or personal paths recorded.
 - Backend HTTP recovery verified for this test case, not proof of actual playback or every search/thumbnail/page/link path in production. Next: same-world direct YouTube vs stable BetterYTS vs fresh pool slot playback and authorized direct MP4 control; capture sanitized runtime logs. No further deploy required for current playback tests.
+
+## Phase 7 — provider deadlines and capacity evidence
+- PR #26 merged as 58467f1367677f06a5625d63285d73503247386c; [synchronized PR CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48562702437) and [main CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48563774153) passed. No post-merge deployment/runtime verification.
+- Repository policy: only main and test, one active test -> main PR, synchronize before new work and after merge, no force-push to main, no deployment without authorization.
+- 5fcde632: eight-second deadline per YouTube InnerTube, HTML and oEmbed request including response body; abort timed-out requests and map to 504. Do not retry HTML after a timeout; normal first-page fallback remains bounded by two sequential deadlines. Best-effort metadata still succeeds when one provider responds.
+- df42c2d / 7eca3af / 2bd1ec6: GET /api/health/vrchat/pool returns no-store aggregate size, used, free, recent60s and recent600s. Recency counts distinct currently assigned slots by last assignment/refresh; not request rates, unique users, evictions, or guaranteed remaining lifetime. No keys, video IDs, individual timestamps or link codes exposed.
+- New tests cover deadline abort, success/error preservation, no fallback on timeout, timeout metadata classification and pool counters under a fake clock. Candidate CI pending.
+- Existing allocator, slot count, protocol versions and linking semantics unchanged. Measure pressure across representative traffic periods before choosing a minimum retention interval or saturation policy. A full pool is expected under ring operation, not automatically an outage.
+- Production remains last verified at 2773d66. No phase 6/7 deployment claimed. Actual in-world playback, browser room/playlist behavior, and Cloudflare CLI authentication remain open.
