@@ -128,6 +128,23 @@ async function buildPage(cursor: PageCursor, env: Env, ctx: ExecutionContext, cl
 	);
 }
 
+/** Read-only backend readiness, not a claim that YouTube or VRChat can play. */
+export async function vrcHealth(env: Env): Promise<Response> {
+	let poolReady = false;
+	try {
+		const stats = await pool(env).stats();
+		poolReady = stats.size === POOL_SIZE && Number.isInteger(stats.used) && stats.used >= 0 && stats.used <= POOL_SIZE &&
+			Number.isInteger(stats.next) && stats.next >= 0 && stats.next < POOL_SIZE;
+	} catch {
+		console.warn("vrc health: pool unavailable");
+	}
+	return new Response(JSON.stringify({
+		ok: poolReady,
+		protocol: PROTOCOL_VERSION,
+		checks: { worker: "ok", pool: poolReady ? "ok" : "failed", youtube: "not_checked", vrchatPlayback: "not_checked" },
+	}), { status: poolReady ? 200 : 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
 export function vrcInfo(origin: string): Response {
 	return json(
 		{
