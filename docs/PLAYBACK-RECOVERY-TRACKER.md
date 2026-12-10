@@ -1,5 +1,5 @@
 # BetterYTS playback recovery tracker
-Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–8 merged and production HTTP verified; phase 9 deployment guard candidate; runtime playback pending
+Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–10 merged; latest live backend smoke passed for Worker, pool readiness/capacity, protocol and redirects; search/thumbnail/pagination and actual VRChat playback still pending
 Scope: October 10–December 10; focus November 16–December 10, 2026.
 
 ## Current handoff
@@ -122,4 +122,15 @@ For runtime testing, compare the same authorized video directly and via /v/VIDEO
 - PR #29 merged as fd0c40b62fbdfcab09901ba604d4b637f4263177; [PR CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48582056596), [main CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48582611894) passed. GitHub auto-deleted test; recreated from main, verified zero ahead/behind.
 - Extended diagnostic checks capacity invariants, optional exact expected build, search slot, thumbnail JPEG response/no-store, and next-page protocol/no-store where a continuation exists. Thumbnail marker checks are basic validation, not image decoding or proof of correct content. No media download, VRChat executable modifications or linking activity.
 - Optional --search now includes a thumbnail and, when available, one continuation request; routine PR smoke remains without search to avoid needless provider/Images usage. Use --expect-build 85aa6d3+ to check the last verified deployed version, or supply a newly verified exact build.
-- Candidate CI pending; production remains unchanged. BetterYTS Music has two unmerged parity commits on its existing feature/parity-hardening branch; do not delete, overwrite or create a third branch. Desktop source still discards IFrame errors, auto-skips even on error 153 and lacks initialization timeout. Client fixes deferred pending safe consolidation of existing work.
+- PR #30 merged as b75123004eee7f30f00025042070345a74958e74. PR CI, provenance and live smoke passed; main CI, provenance and IndexNow passed. Main CI: 48584504153; provenance: 48584504262; IndexNow: 48584504095.
+- Live smoke artifact [48584091213](https://github.com/foulfoxhacks/betteryts/actions/runs/48584091213) checked production build fd0c40b / v1.1.1. Worker 200, pool readiness 200, pool capacity 200, protocol v1, stable redirect 302, lucky redirect 302. Capacity size=20000, used=20000, free=0, recent60s=0, recent600s=9. Fresh search, thumbnail and next-page were not checked because the PR smoke used the no-search default. Actual VRChat playback remains not_checked.
+- The optional extended diagnostic must still be run with --search and --expect-build fd0c40b. This will check fresh search/slot, thumbnail JPEG/no-store and next-page where continuation is present. JPEG boundary validation is not full image decoding.
+- New detailed remaining-work checklist: [PLAYBACK-REMAINING-TASKS.md](PLAYBACK-REMAINING-TASKS.md). It separates confirmed work from user/runtime tasks and client work.
+- BetterYTS Music still has an unmerged feature/parity-hardening branch, 2 commits ahead / 0 behind and 15 changed files; no PR open. Review and consolidate safely onto test before deleting it. Desktop IFrame onError currently discards the error object, and no explicit startup timeout was found in desktop app.js. Android branch already contains a 15-second startup timeout, blocked-error classification and end watchdog; these need build/runtime validation rather than being treated as absent.
+
+
+## Phase 11 — verified smoke and remaining-task handoff
+- Production build fd0c40b was observed by live smoke on 2026-12-10T15:44:28.768Z. Backend HTTP passed; external VRChat playback not checked.
+- PR #30 and main CI/provenance/IndexNow succeeded. PR #30 merge SHA b75123004eee7f30f00025042070345a74958e74.
+- Current open tasks and acceptance evidence are maintained in [PLAYBACK-REMAINING-TASKS.md](PLAYBACK-REMAINING-TASKS.md). Keep this tracker as the incident evidence log; update the remaining-task checklist as tasks close.
+- Branch policy: only main and test. GitHub auto-deleted test on merge; it must be recreated from main after each merge unless repository auto-delete setting is disabled.
