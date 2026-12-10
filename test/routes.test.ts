@@ -345,3 +345,41 @@ test("vrc: cached upstream results are reassigned after slot eviction", async ()
 		else Reflect.deleteProperty(globalThis, "caches");
 	}
 });
+
+test("vrc: immutable thumbnail cache never makes public pool URLs cacheable", async () => {
+	const bindings = env as unknown as { VRC_POOL: unknown };
+	const originalPool = bindings.VRC_POOL;
+	const originalCache = Object.getOwnPropertyDescriptor(globalThis, "caches");
+	const isolated = namespace(VrcPool);
+	bindings.VRC_POOL = isolated;
+	const pool = isolated.getByName("pool-v1");
+	const id = "dQw4w9WgXcQ";
+	const [slot, invalid, page] = pool.assign([
+		{ kind: "sheet", key: "s:" + id, payload: JSON.stringify([id]) },
+		{ kind: "sheet", key: "s:bad", payload: JSON.stringify(["bad"]) },
+		{ kind: "page", key: "p:bad", payload: "{" },
+	]);
+	const cachedImage = new Response(new Uint8Array([255, 216, 255, 217]), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=3600" } });
+	Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: {
+		match: async (key: Request) => key.url.endsWith("/vrc/sheet/" + id) ? cachedImage.clone() : undefined,
+		put: async () => { throw new Error("unexpected cache write"); },
+	} } });
+	try {
+		const image = await call(`/vrc/p/${slot}`);
+		assert.equal(image.status, 200);
+		assert.equal(image.headers.get("Content-Type"), "image/jpeg");
+		assert.equal(image.headers.get("Cache-Control"), "no-store");
+		assert.equal(image.headers.get("X-Cache"), "HIT");
+		assert.deepEqual(new Uint8Array(await image.arrayBuffer()), new Uint8Array([255, 216, 255, 217]));
+		assert.equal(cachedImage.headers.get("Cache-Control"), "public, max-age=3600");
+		assert.equal((await call(`/vrc/p/${invalid}`)).status, 404);
+		const badPage = await call(`/vrc/p/${page}`);
+		assert.equal(badPage.status, 200);
+		assert.equal((await badPage.json() as { ok: boolean }).ok, false);
+		assert.equal(badPage.headers.get("Cache-Control"), "no-store");
+	} finally {
+		bindings.VRC_POOL = originalPool;
+		if (originalCache) Object.defineProperty(globalThis, "caches", originalCache);
+		else Reflect.deleteProperty(globalThis, "caches");
+	}
+});
