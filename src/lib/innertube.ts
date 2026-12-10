@@ -15,10 +15,15 @@ const CONSENT_COOKIE = "SOCS=CAI; CONSENT=YES+";
 
 export class UpstreamError extends Error {
 	status: number;
-	constructor(message: string, status = 502) {
+	constructor(message: string, status = 502, readonly upstreamStatus?: number) {
 		super(message);
 		this.status = status;
 	}
+}
+
+function providerHttpError(operation: string, status: number): UpstreamError {
+	const publicStatus = status === 429 ? 429 : status === 403 || status >= 500 ? 503 : 502;
+	return new UpstreamError(`YouTube ${operation} returned HTTP ${status}`, publicStatus, status);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -102,7 +107,7 @@ export async function innertube(endpoint: string, body: object, o: ClientOptions
 		headers: innertubeHeaders(o),
 		body: JSON.stringify({ context: clientContext(o), ...body }),
 	});
-	if (!res.ok) throw new UpstreamError(`YouTube ${endpoint} returned HTTP ${res.status}`);
+	if (!res.ok) throw providerHttpError(endpoint, res.status);
 	return res.json();
 }
 
@@ -115,7 +120,7 @@ async function htmlSearch(query: string, params: string | undefined, o: ClientOp
 	const res = await fetch(u, {
 		headers: { "User-Agent": BROWSER_UA, Cookie: CONSENT_COOKIE, "Accept-Language": `${o.hl},en;q=0.8` },
 	});
-	if (!res.ok) throw new UpstreamError(`YouTube results page returned HTTP ${res.status}`);
+	if (!res.ok) throw providerHttpError("results page", res.status);
 	const data = extractInitialData(await res.text());
 	if (!data) throw new UpstreamError("Could not find search data in the YouTube results page");
 	return data;
@@ -141,6 +146,8 @@ export async function search(
 		const parsed = parseSearchResponse(data);
 		if (parsed.results.length || parsed.next) return { ...parsed, source: "innertube" };
 	} catch (err) {
+		// Respect provider denial and throttling; do not amplify it with a second request.
+		if (err instanceof UpstreamError && (err.upstreamStatus === 403 || err.upstreamStatus === 429)) throw err;
 		console.warn("innertube search failed, trying HTML fallback", String(err));
 	}
 	const data = await htmlSearch(query, params, o);
@@ -170,13 +177,27 @@ export async function videoDetails(id: string, o: ClientOptions): Promise<VideoD
 		innertube("player", { videoId: id, contentCheckOk: true, racyCheckOk: true }, o),
 		fetch(`${YT}/oembed?format=json&url=${encodeURIComponent(`${YT}/watch?v=${id}`)}`, {
 			headers: { "User-Agent": BROWSER_UA },
-		}).then((r) => (r.ok ? r.json() : null)),
+		}).then((r) => {
+			if (!r.ok) throw providerHttpError("oEmbed", r.status);
+			return r.json();
+		}),
 	]);
 	const p: J = player.status === "fulfilled" ? player.value : null;
 	const e: J = oembed.status === "fulfilled" ? oembed.value : null;
 	const vd = p?.videoDetails?.videoId === id ? p.videoDetails : null;
 	const mf = p?.microformat?.playerMicroformatRenderer;
-	if (!vd && !e) throw new UpstreamError("Video not found or unavailable", 404);
+	if (!vd && !e) {
+		const failures = [player, oembed].flatMap((r) => r.status === "rejected" && r.reason instanceof UpstreamError ? [r.reason] : []);
+		// A failed metadata request cannot establish that the underlying video was removed.
+		const throttled = failures.find((err) => err.upstreamStatus === 429);
+		if (throttled) throw throttled;
+		const unavailable = failures.find((err) => err.status === 503);
+		if (unavailable) throw unavailable;
+		if (failures.length === 2 && failures.every((err) => err.upstreamStatus === 404)) {
+			throw new UpstreamError("Video metadata not found", 404);
+		}
+		throw new UpstreamError("YouTube video metadata unavailable; playback availability is unknown", 502);
+	}
 	const num = (s: J) => {
 		const n = Number.parseInt(s ?? "", 10);
 		return Number.isFinite(n) ? n : null;
