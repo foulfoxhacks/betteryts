@@ -6,12 +6,18 @@ on:
     paths:
       - '.github/workflows/vrchat-live-smoke.yml'
       - 'scripts/check-vrchat-playback.mjs'
+      - 'scripts/vrchat-diagnostic-contract.mjs'
   workflow_dispatch:
     inputs:
       video_id:
         description: 'Public test video ID (redirect only; no media downloaded)'
         required: true
         default: 'dQw4w9WgXcQ'
+        type: string
+      expected_build:
+        description: 'Optional exact health build, including dirty suffix if intended'
+        required: false
+        default: ''
         type: string
       search_query:
         description: 'Optional public search query; allocates ordinary pool slots'
@@ -36,14 +42,14 @@ jobs:
       - name: Check live HTTP backend
         env:
           TEST_VIDEO_ID: ${{ inputs.video_id || 'dQw4w9WgXcQ' }}
+          EXPECTED_BUILD: ${{ inputs.expected_build || '' }}
           SEARCH_QUERY: ${{ inputs.search_query || '' }}
         run: |
           set -o pipefail
-          if [[ -n "$SEARCH_QUERY" ]]; then
-            node scripts/check-vrchat-playback.mjs "$TEST_VIDEO_ID" --search "$SEARCH_QUERY" | tee vrchat-smoke.json
-          else
-            node scripts/check-vrchat-playback.mjs "$TEST_VIDEO_ID" | tee vrchat-smoke.json
-          fi
+          args=("$TEST_VIDEO_ID")
+          if [[ -n "$SEARCH_QUERY" ]]; then args+=(--search "$SEARCH_QUERY"); fi
+          if [[ -n "$EXPECTED_BUILD" ]]; then args+=(--expect-build "$EXPECTED_BUILD"); fi
+          node scripts/check-vrchat-playback.mjs "${args[@]}" | tee vrchat-smoke.json
       - name: Save diagnostic evidence
         if: always()
         uses: actions/upload-artifact@v4
