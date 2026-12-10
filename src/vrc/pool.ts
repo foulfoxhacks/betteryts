@@ -76,6 +76,17 @@ export class VrcPool extends DurableObject<Env> {
 		return row ? { kind: row.kind, key: row.key, payload: row.payload, at: row.at } : null;
 	}
 
+	/** Aggregate assignment recency only; no video IDs, link codes, IPs or individual timestamps. */
+	capacity(): { size: number; used: number; free: number; recent60s: number; recent600s: number } {
+		const now = Date.now();
+		const row = this.sql.exec<{ used: number; recent60s: number; recent600s: number }>(
+			"SELECT COUNT(*) AS used, COALESCE(SUM(CASE WHEN at >= ? THEN 1 ELSE 0 END), 0) AS recent60s, COALESCE(SUM(CASE WHEN at >= ? THEN 1 ELSE 0 END), 0) AS recent600s FROM slots",
+			now - 60000, now - 600000,
+		).toArray()[0];
+		const used = row?.used ?? 0;
+		return { size: POOL_SIZE, used, free: POOL_SIZE - used, recent60s: row?.recent60s ?? 0, recent600s: row?.recent600s ?? 0 };
+	}
+
 	stats(): { used: number; next: number; size: number } {
 		const used = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM slots").toArray()[0]?.n ?? 0;
 		const next = this.sql.exec<{ v: number }>("SELECT v FROM meta WHERE k = 'next'").toArray()[0]?.v ?? 0;
