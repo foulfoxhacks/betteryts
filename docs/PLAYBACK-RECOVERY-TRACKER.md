@@ -1,5 +1,5 @@
 # BetterYTS playback recovery tracker
-Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–6 merged; production phase 4 HTTP verified; phase 7 candidate; runtime playback pending
+Incident: BYTS-2026-12-VRC-01 | Opened 2026-12-10 | P0 | Status: phases 1–6 merged; production phase 4 HTTP verified; phase 7 merged with CI regression; phase 8 hotfix; runtime playback pending
 Scope: October 10–December 10; focus November 16–December 10, 2026.
 
 ## Current handoff
@@ -11,10 +11,10 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 | VRC-02 | Isolate backend vs external resolver | ACTIVE: HTTP path verified for one test video; in-world comparison pending |
 | VRC-03 | Audit media player routing and protocol | REVIEW: source checked |
 | VRC-04 | Repair redirect/cache defects | MERGED: PR #21, CI passed |
-| VRC-05 | Audit Durable Object pool | MERGED: batch reservation; phase 7 capacity telemetry candidate; minimum lifetime open |
+| VRC-05 | Audit Durable Object pool | MERGED: batch reservation; phase 7 capacity telemetry merged; CI hotfix pending; minimum lifetime open |
 | VRC-06 | Upstream error classification | MERGED: 403/429/503 distinguished; hotfix CI passed |
-| VRC-07 | Backend implementation | PHASES 1–6 MERGED; CI passed; phase 7 candidate |
-| VRC-08 | Regression tests | PASSED: 118/118 owner tests on phase 4; phase 6 CI green; phase 7 tests pending |
+| VRC-07 | Backend implementation | PHASES 1–6 MERGED; CI passed; phase 7 merged; CI hotfix pending |
+| VRC-08 | Regression tests | PASSED: 118/118 owner tests on phase 4; phase 6 CI green; phase 7 CI failed at typecheck; tests skipped |
 | VRC-09 | CI, deployment and rollback | Production build 2773d66 confirmed; CLI deployment receipt/rollback ID unverified |
 | VRC-10 | Verify in-world playback on PC and Quest | BLOCKED: runtime access |
 | VRC-11 | Track official VRChat resolver update | EXTERNAL |
@@ -98,6 +98,12 @@ For runtime testing, compare the same authorized video directly and via /v/VIDEO
 - Repository policy: only main and test, one active test -> main PR, synchronize before new work and after merge, no force-push to main, no deployment without authorization.
 - 5fcde632: eight-second deadline per YouTube InnerTube, HTML and oEmbed request including response body; abort timed-out requests and map to 504. Do not retry HTML after a timeout; normal first-page fallback remains bounded by two sequential deadlines. Best-effort metadata still succeeds when one provider responds.
 - df42c2d / 7eca3af / 2bd1ec6: GET /api/health/vrchat/pool returns no-store aggregate size, used, free, recent60s and recent600s. Recency counts distinct currently assigned slots by last assignment/refresh; not request rates, unique users, evictions, or guaranteed remaining lifetime. No keys, video IDs, individual timestamps or link codes exposed.
-- New tests cover deadline abort, success/error preservation, no fallback on timeout, timeout metadata classification and pool counters under a fake clock. Candidate CI pending.
+- New tests cover deadline abort, success/error preservation, no fallback on timeout, timeout metadata classification and pool counters under a fake clock. Phase 7 PR CI failed at typecheck; see phase 8.
 - Existing allocator, slot count, protocol versions and linking semantics unchanged. Measure pressure across representative traffic periods before choosing a minimum retention interval or saturation policy. A full pool is expected under ring operation, not automatically an outage.
 - Production remains last verified at 2773d66. No phase 6/7 deployment claimed. Actual in-world playback, browser room/playlist behavior, and Cloudflare CLI authentication remain open.
+
+## Phase 8 — CI correction
+- PR #27 merged as a19343eb3d8787d5bf6f3825a8b26e696d98427f despite failed [PR CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48565258049) and failed [main CI](https://github.com/foulfoxhacks/betteryts/actions/runs/48570248551). Provenance passed but unit tests and production build were skipped.
+- Exact failure: src/lib/innertube.ts(39,16), TS2345: number | undefined not assignable to number | null. Narrow the timer before clearTimeout; preserve abort/deadline behavior, tests and production configuration.
+- Fast-forwarded test to main before correction. No third branch. Require green exact-head CI before merge and confirm main CI afterward; keep test synchronized. Do not deploy until authorized.
+- Last verified production build remains 2773d66. Phase 6/7 runtime, pool pressure measurements and actual in-world playback remain unverified.
