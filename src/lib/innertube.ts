@@ -36,7 +36,7 @@ export async function providerRequest<T>(operation: string, run: (signal: AbortS
 	try {
 		return await Promise.race([deadline, run(controller.signal)]);
 	} finally {
-		clearTimeout(timer);
+		if (timer !== undefined) clearTimeout(timer);
 	}
 }
 
