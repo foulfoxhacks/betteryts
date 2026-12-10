@@ -159,6 +159,15 @@ test("pool: dedupes, wraps around the ring and never caches video redirects", as
 	assert.equal(many.at(-1), 1, "wrapped: the oldest slots are reused");
 	assert.equal(pool.lookup(0)?.key, `v:${POOL_SIZE - 2}`);
 	assert.equal(pool.stats().used, POOL_SIZE);
+	// The next allocation would overwrite slot 2, which this batch also needs.
+	const reserved = pool.assign([
+		{ kind: "video", key: "v:new", payload: "new" },
+		{ kind: "video", key: "v:0", payload: "0" },
+	]);
+	assert.deepEqual(reserved, [3, 2]);
+	assert.equal(pool.lookup(reserved[0])?.key, "v:new");
+	assert.equal(pool.lookup(reserved[1])?.key, "v:0");
+
 
 	const live = (env as unknown as { VRC_POOL: { getByName(n: string): VrcPool } }).VRC_POOL.getByName("pool-v1");
 	const [slot] = live.assign([{ kind: "video", key: "v:dQw4w9WgXcQ", payload: "dQw4w9WgXcQ" }]);
@@ -167,6 +176,12 @@ test("pool: dedupes, wraps around the ring and never caches video redirects", as
 	assert.equal(r.headers.get("Location"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
 	assert.equal(r.headers.get("Cache-Control"), "no-store", "a reused slot must not replay a cached video");
 	assert.equal((await call("/vrc/p/19999")).status, 404, "empty slot: a clear message, not a crash");
+	const [invalid] = live.assign([{ kind: "video", key: "v:malformed", payload: "bad&list=other" }]);
+	const bad = await call(`/vrc/p/${invalid}`);
+	assert.equal(bad.status, 404);
+	assert.equal(bad.headers.get("Location"), null);
+	assert.equal(bad.headers.get("Cache-Control"), "no-store");
+
 });
 
 test("logging: redactUrl hides codes, OAuth values and saved-library keys", () => {
@@ -227,4 +242,22 @@ test("routes: ecosystem uses the updater version and does not cache release look
 	assert.match(r.headers.get("Cache-Control") ?? "", /s-maxage=600/);
 	upstream = () => new Response(null, { status: 503 });
 	assert.equal((await call("/api/ecosystem")).headers.get("Cache-Control"), "no-store");
+});
+
+test("vrc: search responses with mutable slots are never cached", async () => {
+	upstream = () => Response.json({
+		contents: [{ videoRenderer: { videoId: "dQw4w9WgXcQ", title: { runs: [{ text: "Test video" }] }, lengthText: { simpleText: "3:00" } } }],
+	});
+	const r = await call("/vrc/search?q=recovery-regression&live=0");
+	assert.equal(r.status, 200);
+	assert.equal(r.headers.get("Cache-Control"), "no-store");
+	const data = await r.json() as { v: number; ok: boolean; results: { id: string; slot: number }[] };
+	assert.equal(data.v, 1);
+	assert.equal(data.ok, true);
+	assert.equal(data.results.length, 1);
+	assert.equal(data.results[0].id, "dQw4w9WgXcQ");
+	const video = await call(`/vrc/p/${data.results[0].slot}`);
+	assert.equal(video.status, 302);
+	assert.equal(video.headers.get("Location"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+	assert.equal(video.headers.get("Cache-Control"), "no-store");
 });
