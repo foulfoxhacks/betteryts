@@ -23,6 +23,23 @@ export class UpstreamError extends Error {
 	}
 }
 
+// Bound the whole request, including reading its body. A timeout is not a missing video.
+export async function providerRequest<T>(operation: string, run: (signal: AbortSignal) => Promise<T>, timeoutMs = 8000): Promise<T> {
+	const controller = new AbortController();
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const deadline = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => {
+			reject(new UpstreamError(`YouTube ${operation} timed out`, 504));
+			controller.abort();
+		}, timeoutMs);
+	});
+	try {
+		return await Promise.race([deadline, run(controller.signal)]);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 function providerHttpError(operation: string, status: number): UpstreamError {
 	const publicStatus = status === 429 ? 429 : status === 403 || status >= 500 ? 503 : 502;
 	return new UpstreamError(`YouTube ${operation} returned HTTP ${status}`, publicStatus, status);
@@ -104,13 +121,16 @@ function innertubeHeaders(o: ClientOptions): HeadersInit {
 }
 
 export async function innertube(endpoint: string, body: object, o: ClientOptions): Promise<J> {
-	const res = await fetch(`${YT}/youtubei/v1/${endpoint}?prettyPrint=false`, {
-		method: "POST",
-		headers: innertubeHeaders(o),
-		body: JSON.stringify({ context: clientContext(o), ...body }),
+	return providerRequest(endpoint, async (signal) => {
+		const res = await fetch(`${YT}/youtubei/v1/${endpoint}?prettyPrint=false`, {
+			method: "POST",
+			headers: innertubeHeaders(o),
+			body: JSON.stringify({ context: clientContext(o), ...body }),
+			signal,
+		});
+		if (!res.ok) throw providerHttpError(endpoint, res.status);
+		return res.json();
 	});
-	if (!res.ok) throw providerHttpError(endpoint, res.status);
-	return res.json();
 }
 
 async function htmlSearch(query: string, params: string | undefined, o: ClientOptions): Promise<J> {
@@ -119,13 +139,16 @@ async function htmlSearch(query: string, params: string | undefined, o: ClientOp
 	if (params) u.searchParams.set("sp", params);
 	u.searchParams.set("hl", o.hl);
 	u.searchParams.set("gl", o.gl);
-	const res = await fetch(u, {
-		headers: { "User-Agent": BROWSER_UA, Cookie: CONSENT_COOKIE, "Accept-Language": `${o.hl},en;q=0.8` },
+	return providerRequest("results page", async (signal) => {
+		const res = await fetch(u, {
+			headers: { "User-Agent": BROWSER_UA, Cookie: CONSENT_COOKIE, "Accept-Language": `${o.hl},en;q=0.8` },
+			signal,
+		});
+		if (!res.ok) throw providerHttpError("results page", res.status);
+		const data = extractInitialData(await res.text());
+		if (!data) throw new UpstreamError("Could not find search data in the YouTube results page");
+		return data;
 	});
-	if (!res.ok) throw providerHttpError("results page", res.status);
-	const data = extractInitialData(await res.text());
-	if (!data) throw new UpstreamError("Could not find search data in the YouTube results page");
-	return data;
 }
 
 /**
@@ -148,8 +171,8 @@ export async function search(
 		const parsed = parseSearchResponse(data);
 		if (parsed.results.length || parsed.next) return { ...parsed, source: "innertube" };
 	} catch (err) {
-		// Respect provider denial and throttling; do not amplify it with a second request.
-		if (err instanceof UpstreamError && (err.upstreamStatus === 403 || err.upstreamStatus === 429)) throw err;
+		// Respect provider denial, throttling and timeouts; do not amplify with a second request.
+		if (err instanceof UpstreamError && (err.upstreamStatus === 403 || err.upstreamStatus === 429 || err.status === 504)) throw err;
 		console.warn("innertube search failed, trying HTML fallback", String(err));
 	}
 	const data = await htmlSearch(query, params, o);
@@ -177,9 +200,11 @@ export interface VideoDetails {
 export async function videoDetails(id: string, o: ClientOptions): Promise<VideoDetails> {
 	const [player, oembed] = await Promise.allSettled([
 		innertube("player", { videoId: id, contentCheckOk: true, racyCheckOk: true }, o),
-		fetch(`${YT}/oembed?format=json&url=${encodeURIComponent(`${YT}/watch?v=${id}`)}`, {
-			headers: { "User-Agent": BROWSER_UA },
-		}).then((r) => {
+		providerRequest("oEmbed", async (signal) => {
+			const r = await fetch(`${YT}/oembed?format=json&url=${encodeURIComponent(`${YT}/watch?v=${id}`)}`, {
+				headers: { "User-Agent": BROWSER_UA },
+				signal,
+			});
 			if (!r.ok) throw providerHttpError("oEmbed", r.status);
 			return r.json();
 		}),
@@ -195,6 +220,8 @@ export async function videoDetails(id: string, o: ClientOptions): Promise<VideoD
 		if (throttled) throw throttled;
 		const unavailable = failures.find((err) => err.status === 503);
 		if (unavailable) throw unavailable;
+		const timeout = failures.find((err) => err.status === 504);
+		if (timeout) throw timeout;
 		if (failures.length === 2 && failures.every((err) => err.upstreamStatus === 404)) {
 			throw new UpstreamError("Video metadata not found", 404);
 		}
