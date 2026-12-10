@@ -86,11 +86,14 @@ async function hashKey(s: string): Promise<string> {
 	return [...new Uint8Array(d)].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function buildPage(cursor: PageCursor, env: Env, clientVersion: string) {
+async function buildPage(cursor: PageCursor, env: Env, ctx: ExecutionContext, clientVersion: string) {
 	if (!cursor.q && !cursor.token) return fail("Type a search after q=");
 	const filters: SearchFilters = { type: "video", sort: cursor.sort, upload: cursor.upload };
 	const opts: ClientOptions = { hl: cursor.hl, gl: cursor.gl, clientVersion };
-	const r = await search(cursor.q, filters, opts, cursor.token ?? undefined);
+	// Cache immutable upstream results, never the mutable baked URL slot assignments.
+	const key = `vrc/source-v2?${JSON.stringify({ ...cursor, offset: 0, clientVersion })}`;
+	const source = await cached(key, ctx, async () => json(await search(cursor.q, filters, opts, cursor.token ?? undefined), 300));
+	const r = (await source.json()) as Awaited<ReturnType<typeof search>>;
 	const { shown, next } = paginate(playable(r.results, cursor), cursor, r.next);
 
 	const entries: SlotEntry[] = shown.map((v) => ({ kind: "video", key: `v:${v.id}`, payload: v.id }));
@@ -122,7 +125,6 @@ async function buildPage(cursor: PageCursor, env: Env, clientVersion: string) {
 				cell: i,
 			})),
 		},
-		300,
 	);
 }
 
@@ -143,7 +145,7 @@ export async function vrcSearch(url: URL, env: Env, ctx: ExecutionContext, opts:
 	const cursor = cursorFromUrl(url, opts);
 	if (!cursor.q) return fail("Type a search after q=");
 	try {
-		return await cached(`vrc/search?${JSON.stringify(cursor)}`, ctx, () => buildPage(cursor, env, opts.clientVersion));
+		return await buildPage(cursor, env, ctx, opts.clientVersion);
 	} catch (err) {
 		console.error("vrc search failed", err);
 		return fail(err instanceof Error ? err.message : "Search failed");
@@ -158,6 +160,7 @@ export async function vrcSlot(slotText: string, env: Env, ctx: ExecutionContext,
 
 	switch (entry.kind) {
 		case "video":
+			if (!/^[A-Za-z0-9_-]{11}$/.test(entry.payload)) return text("BetterYTS: invalid video slot. Search again.\n", 404);
 			// No caching: slots are reused on a ring, so a cached redirect could play the wrong video.
 			return redirect(`https://www.youtube.com/watch?v=${entry.payload}`, 0);
 		case "sheet": {
@@ -170,7 +173,7 @@ export async function vrcSlot(slotText: string, env: Env, ctx: ExecutionContext,
 		case "page": {
 			const cursor = JSON.parse(entry.payload) as PageCursor;
 			try {
-				return await cached(`vrc/search?${entry.payload}`, ctx, () => buildPage(cursor, env, clientVersion));
+				return await buildPage(cursor, env, ctx, clientVersion);
 			} catch (err) {
 				return fail(err instanceof Error ? err.message : "Search failed");
 			}
