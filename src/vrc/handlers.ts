@@ -184,7 +184,10 @@ export async function vrcSearch(url: URL, env: Env, ctx: ExecutionContext, opts:
 export async function vrcSlot(slotText: string, env: Env, ctx: ExecutionContext, origin: string, clientVersion: string, ip = "unknown"): Promise<Response> {
 	const slot = Number(slotText);
 	if (!Number.isInteger(slot) || slot < 0 || slot >= POOL_SIZE) return text("BetterYTS: no such slot\n", 404);
-	const entry = await pool(env).use(slot);
+	const slots = pool(env);
+	const entry = await slots.lookup(slot);
+	// Best effort, never on the response path: a pool on older code (mid-deploy) has no touch().
+	if (entry) ctx.waitUntil(Promise.resolve().then(() => slots.touch(slot)).catch(() => {}));
 	if (!entry) return text("BetterYTS: this slot is empty or expired. Search again.\n", 404);
 
 	switch (entry.kind) {
