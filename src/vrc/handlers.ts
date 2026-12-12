@@ -184,13 +184,13 @@ export async function vrcSearch(url: URL, env: Env, ctx: ExecutionContext, opts:
 export async function vrcSlot(slotText: string, env: Env, ctx: ExecutionContext, origin: string, clientVersion: string, ip = "unknown"): Promise<Response> {
 	const slot = Number(slotText);
 	if (!Number.isInteger(slot) || slot < 0 || slot >= POOL_SIZE) return text("BetterYTS: no such slot\n", 404);
-	const entry = await pool(env).lookup(slot);
+	const entry = await pool(env).use(slot);
 	if (!entry) return text("BetterYTS: this slot is empty or expired. Search again.\n", 404);
 
 	switch (entry.kind) {
 		case "video":
 			if (!/^[A-Za-z0-9_-]{11}$/.test(entry.payload)) return text("BetterYTS: invalid video slot. Search again.\n", 404);
-			// No caching: slots are reused on a ring, so a cached redirect could play the wrong video.
+			// No caching: slots are reused (least recently used first), so a cached redirect could play the wrong video.
 			return redirect(`https://www.youtube.com/watch?v=${entry.payload}`, 0);
 		case "sheet": {
 			try {

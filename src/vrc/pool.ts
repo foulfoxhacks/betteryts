@@ -1,8 +1,12 @@
 // VRChat URL pool (protocol v1, see docs/vrchat-protocol.md).
 //
 // Worlds bake https://yts.foulfoxhacks.dev/vrc/p/0 … /vrc/p/{POOL_SIZE-1} at edit time, because
-// Udon can't build URLs at runtime. This Durable Object hands out those slots on a ring and
-// remembers what each one points at: a video, a thumbnail sheet, or a next page of results.
+// Udon can't build URLs at runtime. This Durable Object hands out those slots and remembers what
+// each one points at: a video, a thumbnail sheet, or a next page of results.
+//
+// Empty slots are filled in order. Once the pool is full, the slot handed out or played least
+// recently is reused (LRU on `at`), never one a search just returned or a player just loaded: a
+// slot stays valid until POOL_SIZE other entries have been handed out after its last use.
 
 import { DurableObject } from "cloudflare:workers";
 
@@ -20,6 +24,7 @@ export class VrcPool extends DurableObject<Env> {
 			"CREATE TABLE IF NOT EXISTS slots (slot INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL UNIQUE, payload TEXT NOT NULL, at INTEGER NOT NULL)",
 		);
 		this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)");
+		this.sql.exec("CREATE INDEX IF NOT EXISTS slots_at ON slots (at, slot)");
 	}
 
 	/** Returns one slot per entry, reusing existing slots for keys already in the ring. */
@@ -48,12 +53,11 @@ export class VrcPool extends DurableObject<Env> {
 					out.push(existing);
 					continue;
 				}
-				while (reserved.has(next)) next = (next + 1) % POOL_SIZE;
-				const slot = next;
-				next = (next + 1) % POOL_SIZE;
+				const slot = this.freeSlot(next, reserved) ?? this.leastRecent(reserved);
+				if (slot >= next) next = (slot + 1) % POOL_SIZE;
 				assigned.set(e.key, slot);
 				reserved.add(slot);
-				// REPLACE evicts whatever previously held this slot (the oldest entry on the ring).
+				// REPLACE evicts whatever previously held this slot (the least recently used entry).
 				this.sql.exec(
 					"INSERT OR REPLACE INTO slots (slot, kind, key, payload, at) VALUES (?, ?, ?, ?, ?)",
 					slot,
@@ -69,6 +73,34 @@ export class VrcPool extends DurableObject<Env> {
 		});
 	}
 
+	/** The next empty slot from `from` on, while the pool is still filling up; null once it is full. */
+	private freeSlot(from: number, reserved: Set<number>): number | null {
+		for (let slot = from; slot < POOL_SIZE; slot++) {
+			if (reserved.has(slot)) continue;
+			if (!this.sql.exec("SELECT 1 FROM slots WHERE slot = ?", slot).toArray().length) return slot;
+			// Slots fill in order, so an occupied slot past the reserved ones means the pool is full.
+			return null;
+		}
+		return null;
+	}
+
+	/** The slot handed out or played least recently, skipping slots this batch already holds. */
+	private leastRecent(reserved: Set<number>): number {
+		const rows = this.sql.exec<{ slot: number }>("SELECT slot FROM slots ORDER BY at, slot LIMIT ?", reserved.size + 1).toArray();
+		const row = rows.find((r) => !reserved.has(r.slot));
+		if (!row) throw new Error("VRChat pool has no slot to reuse");
+		return row.slot;
+	}
+
+	/** Looks up a slot a player is loading and marks it as just used, so it isn't the next one reused. */
+	use(slot: number): (SlotEntry & { at: number }) | null {
+		const entry = this.lookup(slot);
+		const now = Date.now();
+		// At most one write a minute per slot: enough to keep a slot in use away from the LRU end.
+		if (entry && entry.at < now - 60_000) this.sql.exec("UPDATE slots SET at = ? WHERE slot = ?", now, slot);
+		return entry;
+	}
+
 	lookup(slot: number): (SlotEntry & { at: number }) | null {
 		const row = this.sql
 			.exec<{ kind: SlotKind; key: string; payload: string; at: number }>("SELECT kind, key, payload, at FROM slots WHERE slot = ?", slot)
@@ -76,15 +108,22 @@ export class VrcPool extends DurableObject<Env> {
 		return row ? { kind: row.kind, key: row.key, payload: row.payload, at: row.at } : null;
 	}
 
-	/** Aggregate assignment recency only; no video IDs, link codes, IPs or individual timestamps. */
-	capacity(): { size: number; used: number; free: number; recent60s: number; recent600s: number } {
+	/**
+	 * Aggregate assignment recency only; no video IDs, link codes, IPs or individual timestamps.
+	 * `lifetimeSeconds`: once the pool is full, how long ago the least recently used slot was last
+	 * handed out or loaded, i.e. roughly how long a slot stays valid at current traffic (null while
+	 * empty slots remain, because nothing is reused yet).
+	 */
+	capacity(): { size: number; used: number; free: number; recent60s: number; recent600s: number; lifetimeSeconds: number | null } {
 		const now = Date.now();
 		const row = this.sql.exec<{ used: number; recent60s: number; recent600s: number }>(
 			"SELECT COUNT(*) AS used, COALESCE(SUM(CASE WHEN at >= ? THEN 1 ELSE 0 END), 0) AS recent60s, COALESCE(SUM(CASE WHEN at >= ? THEN 1 ELSE 0 END), 0) AS recent600s FROM slots",
 			now - 60000, now - 600000,
 		).toArray()[0];
 		const used = row?.used ?? 0;
-		return { size: POOL_SIZE, used, free: POOL_SIZE - used, recent60s: row?.recent60s ?? 0, recent600s: row?.recent600s ?? 0 };
+		const oldest = used >= POOL_SIZE ? this.sql.exec<{ at: number }>("SELECT at FROM slots ORDER BY at, slot LIMIT 1").toArray()[0]?.at : undefined;
+		const lifetimeSeconds = oldest === undefined ? null : Math.max(0, Math.floor((now - oldest) / 1000));
+		return { size: POOL_SIZE, used, free: POOL_SIZE - used, recent60s: row?.recent60s ?? 0, recent600s: row?.recent600s ?? 0, lifetimeSeconds };
 	}
 
 	stats(): { used: number; next: number; size: number } {

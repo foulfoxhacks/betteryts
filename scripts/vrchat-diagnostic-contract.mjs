@@ -6,7 +6,14 @@ export function requireCapacity(body) {
 		c.used + c.free !== c.size || c.recent60s > c.recent600s || c.recent600s > c.used) {
 		throw new Error("Invalid pool capacity snapshot");
 	}
-	return { size: c.size, used: c.used, free: c.free, recent60s: c.recent60s, recent600s: c.recent600s };
+	const out = { size: c.size, used: c.used, free: c.free, recent60s: c.recent60s, recent600s: c.recent600s };
+	// Optional (newer Workers): how long slots last once the pool is full; null while slots are still free.
+	if ("lifetimeSeconds" in c) {
+		const l = c.lifetimeSeconds;
+		if (c.free > 0 ? l !== null : !(Number.isInteger(l) && l >= 0)) throw new Error("Invalid pool capacity snapshot");
+		out.lifetimeSeconds = l;
+	}
+	return out;
 }
 
 export function requireNoStore(response) {

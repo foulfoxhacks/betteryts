@@ -44,11 +44,13 @@ PR #30's live smoke used its default no-search mode. The extended search, thumbn
 
 ### VRC-01 — Run extended live HTTP diagnostics
 
-- [ ] Run the diagnostic with a real search query and the observed production build.
-- [ ] Confirm search returns a valid result ID and slot.
-- [ ] Confirm that slot redirects to the matching canonical YouTube watch URL.
-- [ ] Confirm the thumbnail-sheet slot returns JPEG with `no-store`.
-- [ ] Confirm the next-page slot returns valid protocol-v1 JSON when a continuation is present.
+**Status 2026-12-12:** all checks below passed against production build dcd4b7e (see the recovery tracker, phase 12).
+
+- [x] Run the diagnostic with a real search query and the observed production build.
+- [x] Confirm search returns a valid result ID and slot.
+- [x] Confirm that slot redirects to the matching canonical YouTube watch URL.
+- [x] Confirm the thumbnail-sheet slot returns JPEG with `no-store`.
+- [x] Confirm the next-page slot returns valid protocol-v1 JSON when a continuation is present.
 - [ ] Save the JSON report as `vrchat-diagnostics.json` and record any provider 403/429/503 separately from a genuine missing-video result.
 
 PowerShell one-line command (from `C:\Development\betteryts`):
@@ -143,6 +145,8 @@ The existing parity branch already contains some Android improvements: a 15-seco
 ## P1 — Pool reliability and capacity policy
 
 ### BE-01 — Measure before changing slot retention
+
+Slot reuse is now least-recently-used (phase 12), and `capacity.lifetimeSeconds` reports how long slots last; use it in the snapshots below.
 
 - [ ] Capture capacity snapshots during idle, ordinary use and representative peak use.
 - [ ] Repeat snapshots over multiple windows; preserve timestamps and aggregate counters only.

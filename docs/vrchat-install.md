@@ -100,7 +100,7 @@ result), `&maxlen=600`, `&sort=views`, `&upload=week`. See <https://yts.foulfoxh
 |---|---|
 | "Turn on Allow Untrusted URLs" or nothing loads | The player has *Allow Untrusted URLs* off. |
 | Thumbnails stay blank | Image loading also needs *Allow Untrusted URLs*. VRChat also spaces out downloads, so the sheet can take a few seconds. |
-| A result plays the wrong video, or "this slot is empty or expired" | Slots are shared by every BetterYTS world on a ring of 20,000; a very old result can be reused. Search again. |
+| A result plays the wrong video, or "this slot is empty or expired" | Slots are shared by every BetterYTS world (20,000 of them, least recently used reused first); a result left unused for a long time can be reused. Search again. |
 | "Search failed" / "BetterYTS error 5xx" | YouTube or BetterYTS had a problem. The message comes from the server; try again in a moment. Status: <https://yts.foulfoxhacks.dev/api/health>. |
 | VCC: missing dependency `dev.architech.protv` | Add ArchiTech's ProTV listing (step 2), or don't add *BetterYTS for ProTV*. |
 | VCC: package not found | Re-add the listing URL; check <https://vpm.foulfoxhacks.dev/index.json> opens in a browser. |
