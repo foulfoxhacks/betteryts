@@ -169,7 +169,7 @@ test("pool: dedupes, wraps around the ring and never caches video redirects", as
 		// and a search returns slot 0 again more than a minute later: both are marked as just used.
 		clock.advance(61_000);
 		assert.deepEqual(pool.assign([{ kind: "video", key: "v:aaaaaaaaaaa", payload: "aaaaaaaaaaa" }]), [0]);
-		assert.equal(pool.use(1)?.key, `v:${POOL_SIZE - 2}`);
+		pool.touch(1);
 		const next = pool.assign([
 			{ kind: "video", key: "v:new", payload: "new" },
 			{ kind: "video", key: "v:1", payload: "1" },
@@ -181,7 +181,7 @@ test("pool: dedupes, wraps around the ring and never caches video redirects", as
 		// Loads within a minute don't write again (keeps hot slots cheap).
 		const at = pool.lookup(1)?.at;
 		clock.advance(30_000);
-		pool.use(1);
+		pool.touch(1);
 		assert.equal(pool.lookup(1)?.at, at);
 	} finally {
 		clock.restore();
@@ -426,6 +426,29 @@ test("vrc: aggregate capacity reflects refreshed slots and does not allocate", a
 		assert.equal((await call("/api/health/vrchat/pool")).status, 503);
 	} finally {
 		clock.restore();
+		bindings.VRC_POOL = original;
+	}
+});
+
+test("vrc slot: still redirects when the pool runs older code without touch() (mid-deploy)", async () => {
+	const bindings = env as unknown as { VRC_POOL: unknown };
+	const original = bindings.VRC_POOL;
+	let unhandled = 0;
+	const onUnhandled = () => void unhandled++;
+	process.on("unhandledRejection", onUnhandled);
+	try {
+		const old = { lookup: () => ({ kind: "video", key: "v:dQw4w9WgXcQ", payload: "dQw4w9WgXcQ", at: 0 }) };
+		bindings.VRC_POOL = { getByName: () => old };
+		const r = await call("/vrc/p/5");
+		assert.equal(r.status, 302);
+		assert.equal(r.headers.get("Location"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+		// An RPC stub for an old pool rejects touch() instead of lacking it: that must not surface either.
+		bindings.VRC_POOL = { getByName: () => ({ ...old, touch: () => Promise.reject(new Error('The RPC receiver does not implement the method "touch".')) }) };
+		assert.equal((await call("/vrc/p/5")).status, 302);
+		await new Promise((resolve) => setTimeout(resolve, 10));
+		assert.equal(unhandled, 0);
+	} finally {
+		process.off("unhandledRejection", onUnhandled);
 		bindings.VRC_POOL = original;
 	}
 });

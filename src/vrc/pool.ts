@@ -92,13 +92,14 @@ export class VrcPool extends DurableObject<Env> {
 		return row.slot;
 	}
 
-	/** Looks up a slot a player is loading and marks it as just used, so it isn't the next one reused. */
-	use(slot: number): (SlotEntry & { at: number }) | null {
-		const entry = this.lookup(slot);
+	/**
+	 * Marks a slot a player just loaded as used, so it isn't the next one reused. At most one write a
+	 * minute per slot. Separate from lookup() so a Worker never depends on it: during a deploy the
+	 * Worker can briefly talk to a pool still running older code without this method.
+	 */
+	touch(slot: number): void {
 		const now = Date.now();
-		// At most one write a minute per slot: enough to keep a slot in use away from the LRU end.
-		if (entry && entry.at < now - 60_000) this.sql.exec("UPDATE slots SET at = ? WHERE slot = ?", now, slot);
-		return entry;
+		this.sql.exec("UPDATE slots SET at = ? WHERE slot = ? AND at < ?", now, slot, now - 60_000);
 	}
 
 	lookup(slot: number): (SlotEntry & { at: number }) | null {
