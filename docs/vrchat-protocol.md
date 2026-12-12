@@ -52,10 +52,13 @@ VRChat limits that shape the design:
 | Search URL prefix (pre-filled in the input field) | `{base}/vrc/search?q=` |
 | Protocol version `v` | `1` |
 
-Slots are assigned on a ring: once all `N` are used, the oldest is reused. There is no minimum
-lifetime: how long a slot keeps pointing at the same thing depends on how busy BetterYTS is
-across all worlds (usually many hours). Worlds should treat a slot as good for the page it came
-with, and search again if a slot answers 404 or something unexpected.
+Empty slots are handed out in order. Once all `N` are used, the **least recently used** slot is
+reused: a slot counts as used when a search or page hands it out (the same video, sheet or page
+keeps its slot) and when a player loads it. So a slot keeps pointing at the same thing until `N`
+other entries have been handed out after its last use. How long that takes depends on how busy
+BetterYTS is across all worlds (usually many hours); `GET /api/health/vrchat/pool` reports it as
+`capacity.lifetimeSeconds`. Worlds should still treat a slot as good for the page it came with,
+and search again if a slot answers 404 or something unexpected.
 
 ## `GET /vrc/search?q={query}` (+ optional `&page={token}`)
 

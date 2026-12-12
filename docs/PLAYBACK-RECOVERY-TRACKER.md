@@ -11,7 +11,7 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 | VRC-02 | Isolate backend vs external resolver | ACTIVE: HTTP path verified for one test video; in-world comparison pending |
 | VRC-03 | Audit media player routing and protocol | REVIEW: source checked |
 | VRC-04 | Repair redirect/cache defects | MERGED: PR #21, CI passed |
-| VRC-05 | Audit Durable Object pool | MERGED: batch reservation; capacity telemetry live; minimum lifetime open |
+| VRC-05 | Audit Durable Object pool | Batch reservation and capacity telemetry live; LRU reuse + `lifetimeSeconds` (phase 12) |
 | VRC-06 | Upstream error classification | MERGED: 403/429/503 distinguished; hotfix CI passed |
 | VRC-07 | Backend implementation | PHASES 1–8 MERGED; CI and production HTTP passed |
 | VRC-08 | Regression tests | PASSED: 127/127 owner tests and CI on phase 8 |
@@ -134,3 +134,10 @@ For runtime testing, compare the same authorized video directly and via /v/VIDEO
 - PR #30 and main CI/provenance/IndexNow succeeded. PR #30 merge SHA b75123004eee7f30f00025042070345a74958e74.
 - Current open tasks and acceptance evidence are maintained in [PLAYBACK-REMAINING-TASKS.md](PLAYBACK-REMAINING-TASKS.md). Keep this tracker as the incident evidence log; update the remaining-task checklist as tasks close.
 - Branch policy: only main and test. GitHub auto-deleted test on merge; it must be recreated from main after each merge unless repository auto-delete setting is disabled.
+
+## Phase 12 — backend re-verified; slot reuse fixed
+
+- 2026-12-12T04:02Z: `node scripts/check-vrchat-playback.mjs dQw4w9WgXcQ --search "lofi hip hop" --expect-build dcd4b7e` against production: all 9 checks passed (worker build dcd4b7e / v1.1.1, pool readiness, capacity size=20000 used=20000 free=0 recent60s=0 recent600s=14, protocol v1, stable and lucky redirects, fresh search slot 2005 → 302, thumbnail sheet JPEG, next page). Every slot of a second search (`daft punk`, 12 results) redirected to its own video ID, and the sheet/next-page slots answered for UnityPlayer and NSPlayer user agents; GET and HEAD behave the same.
+- Defect found by code review: once full, the pool reused slots strictly in ring order. A popular video keeps its old slot, and searches refresh it; when the ring pointer reached that position the slot went to another video even if a search had just returned it, so a world could play the wrong video. Fixed: empty slots still fill in order, then the least recently used slot (`at`, indexed) is reused, skipping slots the batch holds; a player loading a slot (`/vrc/p/{slot}`) marks it used (at most one write per slot per minute). A slot now stays valid until 20,000 other entries are handed out after its last use.
+- New aggregate `capacity.lifetimeSeconds` on `/api/health/vrchat/pool` (null while free slots remain): the age of the least recently used slot, i.e. how long slots currently last. The live diagnostic validates and records it when present.
+- External resolver: yt-dlp fixed the YouTube player change (n-challenge, issue 18123) in 2026.11.23 and 2026.12.06. Whether VRChat's bundled resolver has the fix is still unconfirmed (VRC-02/VRC-03 need an in-world test).

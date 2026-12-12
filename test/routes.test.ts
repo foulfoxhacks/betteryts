@@ -148,26 +148,44 @@ test("routes: TikTok linking page says when it's in testing, and has a strict CS
 });
 
 test("pool: dedupes, wraps around the ring and never caches video redirects", async () => {
-	const pool = namespace(VrcPool).getByName("p");
-	const [a, b] = pool.assign([
-		{ kind: "video", key: "v:aaaaaaaaaaa", payload: "aaaaaaaaaaa" },
-		{ kind: "video", key: "v:bbbbbbbbbbb", payload: "bbbbbbbbbbb" },
-	]);
-	assert.deepEqual([a, b], [0, 1]);
-	assert.deepEqual(pool.assign([{ kind: "video", key: "v:aaaaaaaaaaa", payload: "aaaaaaaaaaa" }]), [0], "same key, same slot");
-	const many = pool.assign(Array.from({ length: POOL_SIZE }, (_, i) => ({ kind: "video" as const, key: `v:${i}`, payload: String(i) })));
-	assert.equal(many.at(-1), 1, "wrapped: the oldest slots are reused");
-	assert.equal(pool.lookup(0)?.key, `v:${POOL_SIZE - 2}`);
-	assert.equal(pool.stats().used, POOL_SIZE);
-	// The next allocation would overwrite slot 2, which this batch also needs.
-	const reserved = pool.assign([
-		{ kind: "video", key: "v:new", payload: "new" },
-		{ kind: "video", key: "v:0", payload: "0" },
-	]);
-	assert.deepEqual(reserved, [3, 2]);
-	assert.equal(pool.lookup(reserved[0])?.key, "v:new");
-	assert.equal(pool.lookup(reserved[1])?.key, "v:0");
-
+	const clock = fakeClock();
+	try {
+		const pool = namespace(VrcPool).getByName("p");
+		const [a, b] = pool.assign([
+			{ kind: "video", key: "v:aaaaaaaaaaa", payload: "aaaaaaaaaaa" },
+			{ kind: "video", key: "v:bbbbbbbbbbb", payload: "bbbbbbbbbbb" },
+		]);
+		assert.deepEqual([a, b], [0, 1], "empty slots fill in order");
+		clock.advance(1000);
+		assert.deepEqual(pool.assign([{ kind: "video", key: "v:aaaaaaaaaaa", payload: "aaaaaaaaaaa" }]), [0], "same key, same slot");
+		clock.advance(1000);
+		const many = pool.assign(Array.from({ length: POOL_SIZE - 1 }, (_, i) => ({ kind: "video" as const, key: `v:${i}`, payload: String(i) })));
+		assert.equal(many[POOL_SIZE - 3], POOL_SIZE - 1, "fills the rest of the empty slots first");
+		assert.equal(many.at(-1), 1, "full: reuses the least recently handed-out slot (b), not a's refreshed slot 0");
+		assert.equal(pool.lookup(0)?.key, "v:aaaaaaaaaaa", "a search just returned slot 0, so it survives");
+		assert.equal(pool.stats().used, POOL_SIZE);
+		assert.equal(pool.capacity().lifetimeSeconds, 1, "full: age of the least recently used slot (a's slot 0, refreshed 1 s ago)");
+		// Slot 1 (v:19998) and slots 2… (the big batch) are now the least recent. A player loads slot 1
+		// and a search returns slot 0 again more than a minute later: both are marked as just used.
+		clock.advance(61_000);
+		assert.deepEqual(pool.assign([{ kind: "video", key: "v:aaaaaaaaaaa", payload: "aaaaaaaaaaa" }]), [0]);
+		assert.equal(pool.use(1)?.key, `v:${POOL_SIZE - 2}`);
+		const next = pool.assign([
+			{ kind: "video", key: "v:new", payload: "new" },
+			{ kind: "video", key: "v:1", payload: "1" },
+		]);
+		assert.deepEqual(next, [2, 3], "reuses slot 2: not 0 or 1 (just used), not 3 (this batch needs v:1 there)");
+		assert.equal(pool.lookup(1)?.key, `v:${POOL_SIZE - 2}`, "the slot a player loaded still plays its video");
+		assert.equal(pool.lookup(2)?.key, "v:new");
+		assert.equal(pool.lookup(3)?.key, "v:1");
+		// Loads within a minute don't write again (keeps hot slots cheap).
+		const at = pool.lookup(1)?.at;
+		clock.advance(30_000);
+		pool.use(1);
+		assert.equal(pool.lookup(1)?.at, at);
+	} finally {
+		clock.restore();
+	}
 
 	const live = (env as unknown as { VRC_POOL: { getByName(n: string): VrcPool } }).VRC_POOL.getByName("pool-v1");
 	const [slot] = live.assign([{ kind: "video", key: "v:dQw4w9WgXcQ", payload: "dQw4w9WgXcQ" }]);
@@ -392,7 +410,7 @@ test("vrc: aggregate capacity reflects refreshed slots and does not allocate", a
 	const clock = fakeClock();
 	try {
 		const p = isolated.getByName("pool-v1");
-		assert.deepEqual(p.capacity(), { size: POOL_SIZE, used: 0, free: POOL_SIZE, recent60s: 0, recent600s: 0 });
+		assert.deepEqual(p.capacity(), { size: POOL_SIZE, used: 0, free: POOL_SIZE, recent60s: 0, recent600s: 0, lifetimeSeconds: null });
 		const entry = { kind: "video" as const, key: "v:aaaaaaaaaaa", payload: "aaaaaaaaaaa" };
 		p.assign([entry, { kind: "link", key: "l:test", payload: "test" }]);
 		clock.advance(61000);
@@ -400,7 +418,7 @@ test("vrc: aggregate capacity reflects refreshed slots and does not allocate", a
 		const response = await call("/api/health/vrchat/pool");
 		assert.equal(response.status, 200);
 		assert.equal(response.headers.get("Cache-Control"), "no-store");
-		assert.deepEqual(await response.json(), { v: 1, ok: true, capacity: { size: POOL_SIZE, used: 2, free: POOL_SIZE - 2, recent60s: 1, recent600s: 2 } });
+		assert.deepEqual(await response.json(), { v: 1, ok: true, capacity: { size: POOL_SIZE, used: 2, free: POOL_SIZE - 2, recent60s: 1, recent600s: 2, lifetimeSeconds: null } });
 		assert.equal(p.stats().next, 2);
 		clock.advance(601000);
 		assert.equal(p.capacity().recent600s, 0);

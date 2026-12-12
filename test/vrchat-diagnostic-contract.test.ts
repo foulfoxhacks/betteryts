@@ -10,6 +10,16 @@ test("diagnostics: fully occupied ring is healthy, counters must be consistent",
 	}
 });
 
+test("diagnostics: slot lifetime is reported once the pool is full", () => {
+	const full = { size: 20000, used: 20000, free: 0, recent60s: 0, recent600s: 12, lifetimeSeconds: 86400 };
+	assert.deepEqual(requireCapacity({ v: 1, ok: true, capacity: full }), full);
+	const filling = { size: 20000, used: 5, free: 19995, recent60s: 0, recent600s: 5, lifetimeSeconds: null };
+	assert.deepEqual(requireCapacity({ v: 1, ok: true, capacity: filling }), filling);
+	for (const bad of [{ ...full, lifetimeSeconds: null }, { ...full, lifetimeSeconds: -1 }, { ...full, lifetimeSeconds: 1.5 }, { ...filling, lifetimeSeconds: 10 }]) {
+		assert.throws(() => requireCapacity({ v: 1, ok: true, capacity: bad }), /Invalid pool/);
+	}
+});
+
 test("diagnostics: pool bounds and exact no-store token", () => {
 	assert.equal(requireSlot(0), 0);
 	assert.equal(requireSlot(19999), 19999);
