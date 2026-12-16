@@ -16,7 +16,8 @@
 		"test": "node --import ./test/support/register.mjs --test \"test/*.test.ts\"",
 		"typecheck": "cf workers types && tsc",
 		"check:sitemap": "node scripts/check-sitemap.mjs",
-		"check:deploy": "node scripts/check-deploy-ready.mjs"
+		"check:deploy": "node scripts/check-deploy-ready.mjs",
+		"check:resolver": "node scripts/check-vrchat-resolver.mjs"
 	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "2.0.0-beta.v.17",

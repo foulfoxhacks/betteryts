@@ -39,3 +39,13 @@ export async function requireSheet(response) {
 	}
 	return bytes.length;
 }
+
+/**
+ * Reads one resolver comparison: the same video by its direct YouTube URL and through BetterYTS.
+ * Only "redirect" points at BetterYTS; "resolver" fails without us being involved at all.
+ */
+export function classifyResolve(direct, redirected) {
+	if (direct && redirected) return "ok";
+	if (direct) return "redirect";
+	return redirected ? "flaky" : "resolver";
+}
