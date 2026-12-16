@@ -1,7 +1,7 @@
 # BetterYTS / VRChat Playback — Remaining Tasks
 
 **Incident:** BYTS-2026-12-VRC-01  
-**Last updated:** 2026-12-10  
+**Last updated:** 2026-12-16  
 **Priority:** Restore and prove the playback path, not just backend HTTP health.  
 **Scope:** BetterYTS Worker/API, VRChat protocol, BetterYTS Music desktop/Android clients, and the external VRChat YouTube resolver.
 
@@ -63,6 +63,8 @@ This is a read-only diagnostic except that a search allocates ordinary public pr
 
 ### VRC-02 — Perform the controlled VRChat playback comparison
 
+**Status 2026-12-16:** outside VRChat, the bundled yt-dlp (2026.08.19) fails direct YouTube URLs and BetterYTS slots alike (tracker, phase 13). Run `npm run check:resolver` before each in-world test to know whether the resolver works that day. The in-world checks below are still open.
+
 - [ ] Use the same authorized test video for every comparison.
 - [ ] Test direct YouTube URL in VRChat.
 - [ ] Test BetterYTS stable redirect: `https://yts.foulfoxhacks.dev/v/<VIDEO_ID>`.
@@ -87,8 +89,9 @@ These are triage clues, not proof by themselves. Record the actual result before
 
 ### VRC-03 — Establish the external resolver boundary
 
-- [ ] Record the exact VRChat client version/build on each test platform.
-- [ ] Check whether the client has received a bundled YouTube extractor / resolver update.
+- [x] Record the exact VRChat client version/build on PC: 2026.4.2p3, build 1956.
+- [ ] Record it on Quest.
+- [x] Check whether the client has received a bundled YouTube extractor / resolver update: no, it ships 2026.08.19.
 - [ ] Compare official VRChat release notes with the observed failure date.
 - [ ] Track the existing [VRChat resolver report](https://feedback.vrchat.com/bug-reports/p/update-bundled-yt-dlp-to-20261206) and [yt-dlp upstream issue](https://github.com/yt-dlp/yt-dlp/issues/18123).
 - [ ] Keep external resolver failures separate from BetterYTS Worker failures in incident reporting.
@@ -174,7 +177,7 @@ Slot reuse is now least-recently-used (phase 12), and `capacity.lifetimeSeconds`
 - [ ] Do not use direct `cf deploy` as a shortcut; it bypasses the repository's npm preflight.
 - [ ] Record the source SHA, CI runs, Cloudflare version ID and post-deploy smoke result.
 - [ ] Document and rehearse rollback to the last known-good Worker version.
-- [ ] Do not deploy solely because a PR merged; this repository uses manual deployment.
+- [x] Confirm how deployment works: Cloudflare Workers Builds deploys every push to `main`, so merging a PR is deploying. The live smoke checks each deploy.
 
 ### OPS-02 — Keep branches tidy
 

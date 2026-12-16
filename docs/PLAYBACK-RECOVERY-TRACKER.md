@@ -8,7 +8,7 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 | ID | Work | State |
 |---|---|---|
 | VRC-01 | Live HTTP and actual player baseline | HTTP VERIFIED on owner machine; runtime untested |
-| VRC-02 | Isolate backend vs external resolver | ACTIVE: HTTP path verified for one test video; in-world comparison pending |
+| VRC-02 | Isolate backend vs external resolver | DONE on owner PC (phase 13): the resolver fails direct YouTube URLs and BetterYTS slots alike; in-world comparison pending |
 | VRC-03 | Audit media player routing and protocol | REVIEW: source checked |
 | VRC-04 | Repair redirect/cache defects | MERGED: PR #21, CI passed |
 | VRC-05 | Audit Durable Object pool | Batch reservation and capacity telemetry live; LRU reuse + `lifetimeSeconds` (phase 12) |
@@ -17,7 +17,7 @@ Restore the BetterYTS-controlled VRChat backend first. The Worker redirects to c
 | VRC-08 | Regression tests | PASSED: 127/127 owner tests and CI on phase 8 |
 | VRC-09 | CI, deployment and rollback | Production build 85aa6d3+ confirmed; Cloudflare version 01410cf1-78d1-4396-afaf-ff47f30ee7f0; rollback not tested |
 | VRC-10 | Verify in-world playback on PC and Quest | BLOCKED: runtime access |
-| VRC-11 | Track official VRChat resolver update | EXTERNAL |
+| VRC-11 | Track official VRChat resolver update | EXTERNAL: bundled yt-dlp on the owner PC is 2026.08.19, older than the 2026.11.23 fix |
 | BE-01 | Separate liveness, redirect health, upstream and actual playback | LIVE VERIFIED: Worker/pool/redirects; external playback untested |
 | BE-02 | Distinguish temporary metadata errors from missing videos | MERGED; regression tests pass |
 | APP-01 | Web IFrame error and autoplay callbacks | MERGED PR #26; browser verification pending |
@@ -143,3 +143,33 @@ For runtime testing, compare the same authorized video directly and via /v/VIDEO
 - External resolver: yt-dlp fixed the YouTube player change (n-challenge, issue 18123) in 2026.11.23 and 2026.12.06. Whether VRChat's bundled resolver has the fix is still unconfirmed (VRC-02/VRC-03 need an in-world test).
 - **Deploy regression and hotfix (2026-12-12):** PR #32 (build 4176982) made the Worker call a new pool method, `use()`, but the pool Durable Object kept running the previous code for several minutes after the deployment reached 100%. Every `/vrc/p/{slot}` answered 502 ("The RPC receiver does not implement the method use") until PR #33 (build 89c89c1, deployed 04:15:16Z) went back to `lookup()`, which every version has, plus a best-effort `touch()` in `waitUntil`. Stable `/v/{id}` redirects and search JSON were unaffected. Outage: in-world slot loads, from the 4176982 deploy until 04:15:23Z (about 10 minutes). Lesson, now covered by a regression test: a Worker must never put a new Durable Object method on the response path in the same deploy that adds it.
 - 04:16Z: the pool picked up the new code (`lifetimeSeconds` appeared). Live diagnostic on 89c89c1: 9/9 passed; `lifetimeSeconds=1540964` (the least recently used slot was last used about 18 days ago, so slots currently last weeks).
+
+## Phase 13 — cause isolated on the owner's PC; server and packages hardened (2026-12-16)
+
+**Proven**
+- VRChat's own resolver is out of date. On the owner's PC (VRChat 2026.4.2p3, build 1956) `Tools/yt-dlp.exe` is signed by VRChat Inc. and reports 2026.08.19, older than yt-dlp's fixes of 2026.11.23 and 2026.12.06. Run by hand outside VRChat, it failed 8 of 8 fresh search results with "Requested format is not available", and failed the same way for the direct YouTube URL and the BetterYTS slot of each. A second search: 4 of 5 failed, again with no redirect-only failure. A few videos (`dQw4w9WgXcQ`, which our diagnostics use) still resolve, so HTTP checks can't see this.
+- The BetterYTS path works in the real client when the resolver does. The only BetterYTS load in the PC's resolver log (2026-12-13T04:33:57Z, slot 3583, after the PR #33 hotfix) resolved to the right video through the third-party VRCVideoCacher. It took 30 seconds to resolve, and the first video data came 12 seconds later.
+- PR #32's outage (2026-12-12, about 10 minutes) broke slot loads. It ended before that load.
+- Commit 51fa685 (redirects for unknown paths) isn't involved: yt-dlp, Unity and AVPro user agents still get the YouTube redirect on `/search`, plain paths and slots.
+
+**Likely, not proven**
+- ProTV gives up first. Its default loading limit is 20 seconds without a retry (Midnight Cabin: 30), and the load above needed about 42. The VRChat log for that session is gone, so the resulting error wasn't seen.
+
+**Ruled out for this incident**
+- The December 15 PlayerErrors are from another service, which answered HTTP 503. "Failed to configure URL resolver" appears at every launch, including sessions where videos resolved.
+
+**Fixed here**
+- A deploy resets the pool Durable Object and breaks calls in flight. Slot loads, searches and linking now repeat a failed pool call once (`src/vrc/pool-client.ts`), never when the object is overloaded. Regression test in `test/routes.test.ts`.
+- The DO RPC guard from PR #35 failed on Windows (path handling); it now runs there too.
+- New `npm run check:resolver`: runs the PC's yt-dlp on fresh results by direct URL and by slot, and says which side is at fault.
+- Six OSV advisories cleared by upgrading: serde_json 1.0.157, cross-spawn 7.1.2, minimatch 11.0.13, semver 7.8.6. Nothing added to `ACCEPTED`.
+
+**Prepared in the VRChat packages** (`foulfoxhacks/betteryts-vrchat`, branch `test`, unreleased). 17 regression tests pass and the code type-checks against the SDK and ProTV; the UdonSharp compile in Unity is still to do. Worlds already uploaded need a new upload to get it.
+- Panels show loading, playing, or why a video failed, instead of always "Playing".
+- The VRC player adapter keeps to one video URL per 5 seconds and retries failed and rate-limited loads.
+- Older answers can't replace newer searches, a failed Next/Back keeps its place, short server errors are retried, and the buttons recover if VRChat never answers.
+- The editor window finds ProTV TVs with a short loading limit and sets 60 seconds and one retry.
+
+**Deployment:** Cloudflare Workers Builds deploys every push to `main` (check run "Workers Builds: betteryts"). Earlier notes here that say deployment is manual are out of date.
+
+**Still unverified:** the UdonSharp compile of the package changes, and first frame and sound in VRChat, on PC and Quest.

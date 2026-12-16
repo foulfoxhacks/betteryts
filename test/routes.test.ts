@@ -202,6 +202,45 @@ test("pool: dedupes, wraps around the ring and never caches video redirects", as
 
 });
 
+test("vrc pool: a slot load survives the pool resetting mid-call (every deploy does this)", async () => {
+	const real = (env as unknown as { VRC_POOL: { getByName(n: string): VrcPool } }).VRC_POOL;
+	const live = real.getByName("pool-v1");
+	const [slot] = live.assign([{ kind: "video", key: "v:dQw4w9WgXcQ", payload: "dQw4w9WgXcQ" }]);
+	let failures = 0;
+	let calls = 0;
+	let error: Error = new Error("Durable Object reset because its code was updated.");
+	// A stub whose next `failures` lookups throw, like a Durable Object going away under a request.
+	const flaky = {
+		lookup(n: number) {
+			calls++;
+			if (failures-- > 0) throw error;
+			return live.lookup(n);
+		},
+		touch: (n: number) => live.touch(n),
+	};
+	Object.assign(env as object, { VRC_POOL: { getByName: () => flaky } });
+	try {
+		failures = 1;
+		const r = await call(`/vrc/p/${slot}`);
+		assert.equal(r.status, 302, "one failed call is retried");
+		assert.equal(r.headers.get("Location"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+		assert.equal(calls, 2);
+
+		calls = 0;
+		failures = 5;
+		assert.equal((await call(`/vrc/p/${slot}`)).status, 502, "a pool that stays down is an error, not a loop");
+		assert.equal(calls, 2);
+
+		calls = 0;
+		failures = 5;
+		error = Object.assign(new Error("overloaded"), { overloaded: true });
+		assert.equal((await call(`/vrc/p/${slot}`)).status, 502);
+		assert.equal(calls, 1, "an overloaded pool isn't retried");
+	} finally {
+		Object.assign(env as object, { VRC_POOL: real });
+	}
+});
+
 test("logging: redactUrl hides codes, OAuth values and saved-library keys", () => {
 	assert.equal(redactUrl("https://x.dev/vrc/l/1234"), "https://x.dev/vrc/l/%E2%80%A6");
 	assert.equal(redactUrl("https://x.dev/vrc/k/42?x=1"), "https://x.dev/vrc/k/%E2%80%A6?x=1");

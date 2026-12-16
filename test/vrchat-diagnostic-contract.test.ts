@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { requireCapacity, requireNoStore, requireSlot, requireSheet } from "../scripts/vrchat-diagnostic-contract.mjs";
+import { classifyResolve, requireCapacity, requireNoStore, requireSlot, requireSheet } from "../scripts/vrchat-diagnostic-contract.mjs";
 
 test("diagnostics: fully occupied ring is healthy, counters must be consistent", () => {
 	const capacity = { size: 20000, used: 20000, free: 0, recent60s: 0, recent600s: 12 };
@@ -35,4 +35,11 @@ test("diagnostics: sheet rejects stale caching, HTML and truncated JPEG", async 
 	await assert.rejects(requireSheet(new Response(bytes, { headers: { ...headers, "Cache-Control": "public" } })), /no-store/);
 	await assert.rejects(requireSheet(new Response("<html>", { headers: { ...headers, "Content-Type": "text/html" } })), /JPEG/);
 	await assert.rejects(requireSheet(new Response(new Uint8Array([255,216,0,0]), { headers })), /JPEG markers/);
+});
+
+test("diagnostics: a resolver failure is only blamed on BetterYTS when the direct URL works", () => {
+	assert.equal(classifyResolve(true, true), "ok");
+	assert.equal(classifyResolve(true, false), "redirect");
+	assert.equal(classifyResolve(false, false), "resolver");
+	assert.equal(classifyResolve(false, true), "flaky");
 });
