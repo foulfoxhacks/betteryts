@@ -1,7 +1,14 @@
 name: VRChat live backend smoke
 
 # Independent production observation, not a deployment or a substitute for unit CI.
+# Runs after every push to main (once production reports that commit's build: every push deploys
+# through the Cloudflare Git build) and every 4 hours, so a broken deploy or a backend failure shows
+# up as a failed run (GitHub emails the owner) within minutes instead of waiting for a manual check.
 on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 */4 * * *'
   pull_request:
     paths:
       - '.github/workflows/vrchat-live-smoke.yml'
@@ -28,10 +35,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: vrchat-live-smoke-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,15 +50,33 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 26
+      - name: Wait for production to serve this commit
+        if: github.event_name == 'push'
+        env:
+          BUILD: ${{ github.sha }}
+        run: |
+          want="${BUILD:0:7}"
+          for i in $(seq 1 60); do
+            got=$(curl -fsS --max-time 10 https://yts.foulfoxhacks.dev/api/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).build||"")}catch{console.log("")}})' || true)
+            if [[ "$got" == "$want" ]]; then echo "Production serves $want"; exit 0; fi
+            echo "Waiting for $want (production: ${got:-unreachable})"; sleep 15
+          done
+          echo "::error::Production did not serve $want within 15 minutes: the deploy failed or is stuck."
+          exit 1
       - name: Check live HTTP backend
         env:
           TEST_VIDEO_ID: ${{ inputs.video_id || 'dQw4w9WgXcQ' }}
-          EXPECTED_BUILD: ${{ inputs.expected_build || '' }}
-          SEARCH_QUERY: ${{ inputs.search_query || '' }}
+          # Push: the commit just deployed. Manual: optional input. Scheduled and PR runs: whatever is live.
+          EXPECTED_BUILD: ${{ github.event_name == 'push' && github.sha || inputs.expected_build || '' }}
+          # Push and scheduled runs search too, so slot allocation, sheets and paging are covered
+          # (one search allocates about 14 ordinary pool slots).
+          SEARCH_QUERY: ${{ inputs.search_query || ((github.event_name == 'push' || github.event_name == 'schedule') && 'lofi hip hop') || '' }}
         run: |
           set -o pipefail
           args=("$TEST_VIDEO_ID")
           if [[ -n "$SEARCH_QUERY" ]]; then args+=(--search "$SEARCH_QUERY"); fi
+          # /api/health reports the short (7-character) build; shorten a full commit SHA to match.
+          if [[ "$EXPECTED_BUILD" =~ ^[0-9a-f]{40}$ ]]; then EXPECTED_BUILD="${EXPECTED_BUILD:0:7}"; fi
           if [[ -n "$EXPECTED_BUILD" ]]; then args+=(--expect-build "$EXPECTED_BUILD"); fi
           node scripts/check-vrchat-playback.mjs "${args[@]}" | tee vrchat-smoke.json
       - name: Save diagnostic evidence

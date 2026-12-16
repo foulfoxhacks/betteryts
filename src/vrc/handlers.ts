@@ -186,7 +186,7 @@ export async function vrcSlot(slotText: string, env: Env, ctx: ExecutionContext,
 	if (!Number.isInteger(slot) || slot < 0 || slot >= POOL_SIZE) return text("BetterYTS: no such slot\n", 404);
 	const slots = pool(env);
 	const entry = await slots.lookup(slot);
-	// Best effort, never on the response path: a pool on older code (mid-deploy) has no touch().
+	// rpc-compat: best effort, never on the response path; a pool on older code (mid-deploy) may lack touch().
 	if (entry) ctx.waitUntil(Promise.resolve().then(() => slots.touch(slot)).catch(() => {}));
 	if (!entry) return text("BetterYTS: this slot is empty or expired. Search again.\n", 404);
 
