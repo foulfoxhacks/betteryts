@@ -452,3 +452,45 @@ test("vrc slot: still redirects when the pool runs older code without touch() (m
 		bindings.VRC_POOL = original;
 	}
 });
+
+test("routes: app update falls back to the last good manifest, then a 503", async () => {
+	const originalCache = Object.getOwnPropertyDescriptor(globalThis, "caches");
+	const store = new Map<string, Response>();
+	Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: {
+		match: async (key: Request) => store.get(key.url)?.clone(),
+		put: async (key: Request, value: Response) => { store.set(key.url, value.clone()); },
+	} } });
+	try {
+		upstream = () => new Response("busy", { status: 503 });
+		const none = await call("/app/update.json");
+		assert.equal(none.status, 503, "never an old hard-coded version");
+		assert.equal(none.headers.get("X-Update-Miss"), "sums:503 info:503 apk:-503");
+		assert.equal(store.size, 0);
+
+		upstream = (url) => url.endsWith("SHA256SUMS.txt") ? new Response(`${"a".repeat(64)}  app-sideload-release.apk\n`)
+			: url.endsWith("BUILD-INFO.txt") ? new Response("Version: 0.10.0\nVersionCode: 183\n")
+			: url.endsWith(".apk") ? new Response(null, { headers: { "Content-Length": "100" } })
+			: new Response("", { status: 403 });
+		const fresh = await call("/app/update.json");
+		assert.equal(fresh.headers.get("X-Cache"), "MISS");
+		assert.equal(fresh.headers.get("Cache-Control"), "public, max-age=600");
+
+		store.delete("https://cache.betteryts.internal/app-update-v3"); // its 10 minutes are up
+		upstream = () => new Response("busy", { status: 503 });
+		const stale = await call("/app/update.json");
+		assert.equal(stale.status, 200);
+		assert.equal(stale.headers.get("X-Cache"), "STALE");
+		assert.equal(stale.headers.get("Cache-Control"), "no-store");
+		assert.equal(((await stale.json()) as { versionCode: number }).versionCode, 183);
+	} finally {
+		if (originalCache) Object.defineProperty(globalThis, "caches", originalCache);
+		else Reflect.deleteProperty(globalThis, "caches");
+	}
+});
+
+test("routes: lyrics for videos over an hour don't send LRCLIB a duration it rejects", async () => {
+	upstream = (url) => new URL(url).searchParams.has("duration") ? new Response("bad duration", { status: 400 }) : new Response("", { status: 404 });
+	const r = await call("/api/lyrics?title=lofi+radio&channel=Lofi+Girl&duration=121601512");
+	assert.equal(r.status, 200);
+	assert.equal(((await r.json()) as { lyrics: unknown }).lyrics, null);
+});

@@ -22,11 +22,18 @@ const UA = { "User-Agent": "BetterYTS-Worker" };
 const CACHE = { cacheTtlByStatus: { "200-299": 600, "300-599": 0 } };
 const get = (f: typeof fetch, url: string, init: RequestInit = {}) => f(url, { headers: UA, cf: CACHE, ...init } as RequestInit);
 
-async function text(f: typeof fetch, name: string): Promise<string | null> {
-	const res = await get(f, `${DOWNLOAD}/${name}`);
-	if (!res.ok) return null;
+/** A release file, asked for twice: GitHub's download links fail now and then from Workers. */
+async function release(f: typeof fetch, name: string, init?: RequestInit): Promise<Response> {
+	const first = await get(f, `${DOWNLOAD}/${name}`, init).catch(() => null);
+	return first?.ok ? first : get(f, `${DOWNLOAD}/${name}`, init);
+}
+
+/** A small text file from the release, or the HTTP status it failed with. */
+async function text(f: typeof fetch, name: string): Promise<string | number> {
+	const res = await release(f, name);
+	if (!res.ok) return res.status;
 	const t = await res.text();
-	return t.length <= 64_000 ? t : null;
+	return t.length <= 64_000 ? t : 413;
 }
 
 /** Release notes and date from the API, or nothing (the manifest doesn't need them). */
@@ -39,7 +46,7 @@ async function notes(f: typeof fetch): Promise<{ body?: string; published_at?: s
 	}
 }
 
-/** Why the last manifest() returned null (sent as a response header on the fallback). */
+/** Why the last manifest() returned null (sent as a response header when there's no fresh manifest). */
 export let lastMiss = "";
 
 /** The update manifest for the app, or null when the release lacks what the updater needs. */
@@ -47,14 +54,14 @@ export async function manifest(origin: string, f: typeof fetch = fetch): Promise
 	const [sums, info, size, rel] = await Promise.all([
 		text(f, "SHA256SUMS.txt"),
 		text(f, "BUILD-INFO.txt"),
-		get(f, `${DOWNLOAD}/${APK_NAME}`, { method: "HEAD" }).then((r) => (r.ok ? Number(r.headers.get("Content-Length")) : -r.status)),
+		release(f, APK_NAME, { method: "HEAD" }).then((r) => (r.ok ? Number(r.headers.get("Content-Length")) : -r.status)),
 		notes(f),
 	]);
-	const sha = sums?.split("\n").map((l) => l.trim().split(/\s+/)).find((p) => p[1] === APK_NAME)?.[0]?.toLowerCase();
-	const code = Number(/^VersionCode:\s*(\d+)\s*$/m.exec(info ?? "")?.[1]);
-	const name = /^Version:\s*(\S+)\s*$/m.exec(info ?? "")?.[1];
+	const sha = String(sums).split("\n").map((l) => l.trim().split(/\s+/)).find((p) => p[1] === APK_NAME)?.[0]?.toLowerCase();
+	const code = Number(/^VersionCode:\s*(\d+)\s*$/m.exec(String(info))?.[1]);
+	const name = /^Version:\s*(\S+)\s*$/m.exec(String(info))?.[1];
 	if (!sha || !/^[0-9a-f]{64}$/.test(sha) || !Number.isInteger(code) || code <= 0 || !name || !(size > 0)) {
-		lastMiss = `sums:${sums ? "ok" : "missing"} info:${info ? "ok" : "missing"} apk:${size}`;
+		lastMiss = `sums:${typeof sums === "number" ? sums : "ok"} info:${typeof info === "number" ? info : "ok"} apk:${size}`;
 		return null;
 	}
 	const body = (rel.body ?? "").replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 600);
