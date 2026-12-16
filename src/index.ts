@@ -368,18 +368,21 @@ async function vrcProTVPlaylist(url: URL, ctx: ExecutionContext): Promise<Respon
 
 /** /api/spotify?url=… or /api/spotify/{playlist|album}/{id}: a public Spotify playlist or album's tracks. */
 /** /api/ecosystem: every BetterYTS project and its version (VRChat packages read live from the VPM listing). */
-/** BetterYTS Music's updater manifest, from the app's latest GitHub Release (src/lib/app-update.ts);
- * the static public/app/update.json is the fallback when GitHub can't be reached. */
+/**
+ * BetterYTS Music's updater manifest, from the app's latest GitHub Release (src/lib/app-update.ts).
+ * When GitHub doesn't answer: the last good manifest (kept a day), else a 503. Never a hard-coded
+ * old version: phones read that as "up to date" and stop asking for hours.
+ */
 function appUpdate(origin: string, ctx: ExecutionContext): Promise<Response> {
-	return cached("app-update-v2", ctx, async () => {
+	return cached("app-update-v3", ctx, async () => {
 		let miss = "";
 		const m = await appManifest(origin).catch((e: unknown) => ((miss = String(e).slice(0, 120)), null));
 		if (m) return new Response(JSON.stringify(m, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } });
-		// The fallback is never cached, here or by browsers: a single failed lookup (GitHub busy, a
-		// release still uploading) used to pin the old version for hours.
-		const fallback = await env.ASSETS.fetch(new Request(new URL("/app/update.json", origin)));
-		return new Response(fallback.body, { status: fallback.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Update-Fallback": (miss || lastMiss).replace(/[^ -~]/g, "?") } });
-	});
+		console.warn("app update: no manifest from GitHub", miss || lastMiss);
+		const res = errorJson("The latest release can't be read right now. Try again in a few minutes.", 503);
+		res.headers.set("X-Update-Miss", (miss || lastMiss).replace(/[^ -~]/g, "?"));
+		return res;
+	}, 86400);
 }
 
 async function apiEcosystem(origin: string, ctx: ExecutionContext): Promise<Response> {
@@ -402,7 +405,7 @@ async function apiEcosystem(origin: string, ctx: ExecutionContext): Promise<Resp
 		const hasVersion = typeof version === "string" && /^[\w.-]{1,20}$/.test(version);
 		if (music && hasVersion) music.version = version;
 		// Keep the existing project schema and fallback version, but don't cache a failed release lookup.
-		const fresh = hasVersion && !update?.headers.has("X-Update-Fallback");
+		const fresh = hasVersion && update?.headers.get("X-Cache") !== "STALE";
 		return json(eco, 200, fresh ? (listing ? 600 : 300) : 0);
 	});
 }
@@ -619,8 +622,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	}
 
 	// ---- JSON API ----
-	// BetterYTS Music self-update: built from the app's latest GitHub Release (src/lib/app-update.ts);
-	// the static public/app/update.json is the fallback when GitHub can't be reached.
+	// BetterYTS Music self-update: built from the app's latest GitHub Release (src/lib/app-update.ts).
 	if (path === "/app/update.json") return appUpdate(url.origin, ctx);
 	if (path === APK_PATH) return (await apkResponse().catch(() => null)) ?? errorJson("No release APK available right now", 503);
 	if (path === "/api" || path === "/api/") return apiIndex(url.origin);

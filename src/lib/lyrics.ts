@@ -91,6 +91,8 @@ export function pickRecord(list: LrclibRecord[], duration?: number): LrclibRecor
 const UA = "BetterYTS/1.0 (https://yts.foulfoxhacks.dev)";
 
 export async function lrclib(track: string, artist: string, duration?: number): Promise<Lyrics | null> {
+	// LRCLIB answers 400 to anything over an hour (mixes, finished streams).
+	if (duration && (duration < 1 || duration > 3600)) duration = undefined;
 	const get = async (path: string): Promise<unknown> => {
 		const res = await fetch(`https://lrclib.net/api/${path}`, { headers: { "User-Agent": UA } });
 		if (res.status === 404) return null;

@@ -55,9 +55,10 @@ function edgeCache(): Cache | null {
 
 /**
  * Serve from the edge cache when we can; otherwise build the response and store it.
- * Only 200s are cached, and only for as long as their Cache-Control says.
+ * Only 200s are cached, and only for as long as their Cache-Control says. With `keep` (seconds),
+ * the last 200 is also kept that long and served, uncached and marked X-Cache: STALE, when build() fails.
  */
-export async function cached(key: string, ctx: ExecutionContext, build: () => Promise<Response>): Promise<Response> {
+export async function cached(key: string, ctx: ExecutionContext, build: () => Promise<Response>, keep = 0): Promise<Response> {
 	const cache = edgeCache();
 	const cacheKey = new Request(`https://cache.betteryts.internal/${key}`);
 	if (cache) {
@@ -69,8 +70,22 @@ export async function cached(key: string, ctx: ExecutionContext, build: () => Pr
 		}
 	}
 	const res = await build();
+	const lastKey = new Request(`https://cache.betteryts.internal/last/${key}`);
 	if (cache && res.status === 200 && !/no-store/.test(res.headers.get("Cache-Control") ?? "")) {
 		ctx.waitUntil(cache.put(cacheKey, res.clone()));
+		if (keep) {
+			const copy = new Response(res.clone().body, res);
+			copy.headers.set("Cache-Control", `public, max-age=${keep}`);
+			ctx.waitUntil(cache.put(lastKey, copy));
+		}
+	} else if (cache && keep && !res.ok) {
+		const last = await cache.match(lastKey);
+		if (last) {
+			const stale = new Response(last.body, last);
+			stale.headers.set("Cache-Control", "no-store");
+			stale.headers.set("X-Cache", "STALE");
+			return stale;
+		}
 	}
 	res.headers.set("X-Cache", "MISS");
 	return res;
