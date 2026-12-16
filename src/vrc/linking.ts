@@ -3,7 +3,7 @@
 import { CORS_HEADERS, json, redirect } from "../lib/http.ts";
 import { cleanLibrary, formatKey, KEY_SPACE, LINK_SERVICES, LINK_VERSION, type LinkLibrary, type LinkService, libraryTrackIds, normalizeCode, parseKey, renderLibrary } from "./links-core.ts";
 import type { VrcLinks } from "./links.ts";
-import type { VrcPool } from "./pool.ts";
+import { withPool } from "./pool-client.ts";
 import { originAllowed } from "../rooms/protocol.ts";
 import { exchangeCode, fetchUser, fetchVideos, newState, revokeToken, sameSitePost, TIKTOK_CALLBACK, TikTokError, tiktokAuthorizeUrl, tiktokCodePage, tiktokConfig, tiktokDonePage, tiktokErrorPage, tiktokLibrary, tiktokSandbox, validState } from "../lib/tiktok.ts";
 
@@ -32,7 +32,6 @@ const cookieOf = (req: Request, name: string) =>
 const clearTtCookie = `${TT_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`;
 
 const links = (env: Env) => (env as unknown as { VRC_LINKS: DurableObjectNamespace<VrcLinks> }).VRC_LINKS.getByName("links-v1");
-const pool = (env: Env) => (env.VRC_POOL as unknown as DurableObjectNamespace<VrcPool>).getByName("pool-v1");
 const noStore = (body: unknown, status = 200) => json(body, status, 0);
 /** /vrc/* answers errors with HTTP 200 so worlds can always read the JSON. */
 const vrcFail = (error: string) => noStore({ v: LINK_VERSION, ok: false, error });
@@ -42,7 +41,7 @@ const ipOf = (req: Request) => req.headers.get("CF-Connecting-IP") ?? "unknown";
 /** Video slots for every song, so the world can play them (Udon can't build URLs). */
 async function slotsFor(env: Env, lib: LinkLibrary): Promise<number[]> {
 	const ids = libraryTrackIds(lib);
-	return ids.length ? pool(env).assign(ids.map((id) => ({ kind: "video", key: `v:${id}`, payload: id }))) : [];
+	return ids.length ? withPool(env, async (p) => p.assign(ids.map((id) => ({ kind: "video", key: `v:${id}`, payload: id })))) : [];
 }
 
 const isService = (s: string): s is LinkService => (LINK_SERVICES as readonly string[]).includes(s);
@@ -70,7 +69,7 @@ export async function linkRoutes(req: Request, url: URL, env: Env): Promise<Resp
 		const l = links(env);
 		if (!(await l.limit(ip, "start", 30, 3_600_000))) return vrcFail("Too many codes from here; try again later");
 		const { code, expiresIn } = await l.start(start[1], ip);
-		const [poll] = await pool(env).assign([{ kind: "link", key: `l:${code}`, payload: code }]);
+		const [poll] = await withPool(env, async (p) => p.assign([{ kind: "link", key: `l:${code}`, payload: code }]));
 		// TikTok signs in on a server page (/inworld/tiktok); the others use the site's link view.
 		const page = start[1] === "tiktok" ? "/inworld/tiktok" : `/inworld/${start[1]}/auth`;
 		return noStore({ v: LINK_VERSION, ok: true, service: start[1], code, url: `${url.host}${page}`, expiresIn, poll });

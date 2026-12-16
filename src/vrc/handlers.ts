@@ -4,7 +4,7 @@ import { cached, CORS_HEADERS, redirect, text } from "../lib/http.ts";
 import { search } from "../lib/innertube.ts";
 import { boolParam, intParam, queryFromSearchParams } from "../lib/query.ts";
 import type { ClientOptions, Item, SearchFilters, VideoItem } from "../lib/types.ts";
-import type { VrcPool } from "./pool.ts";
+import { pool, withPool } from "./pool-client.ts";
 import { POOL_SIZE, PROTOCOL_VERSION, type SlotEntry } from "./protocol.ts";
 import { linkSlot } from "./linking.ts";
 import { renderSheet, SHEET, sheetLayout } from "./sheet.ts";
@@ -38,11 +38,6 @@ const json = (data: unknown, maxAge = 0) =>
 	});
 
 const fail = (error: string) => json({ v: PROTOCOL_VERSION, ok: false, error });
-
-function pool(env: Env) {
-	// One global pool instance; the binding names the Worker by string, so type it explicitly.
-	return (env.VRC_POOL as unknown as DurableObjectNamespace<VrcPool>).getByName("pool-v1");
-}
 
 export function cursorFromUrl(url: URL, opts: ClientOptions): PageCursor {
 	const sort = url.searchParams.get("sort");
@@ -103,7 +98,7 @@ async function buildPage(cursor: PageCursor, env: Env, ctx: ExecutionContext, cl
 		const payload = JSON.stringify(next);
 		entries.push({ kind: "page", key: `p:${await hashKey(payload)}`, payload });
 	}
-	const slots = entries.length ? await pool(env).assign(entries) : [];
+	const slots = entries.length ? await withPool(env, async (p) => p.assign(entries)) : [];
 
 	return json(
 		{
@@ -184,10 +179,9 @@ export async function vrcSearch(url: URL, env: Env, ctx: ExecutionContext, opts:
 export async function vrcSlot(slotText: string, env: Env, ctx: ExecutionContext, origin: string, clientVersion: string, ip = "unknown"): Promise<Response> {
 	const slot = Number(slotText);
 	if (!Number.isInteger(slot) || slot < 0 || slot >= POOL_SIZE) return text("BetterYTS: no such slot\n", 404);
-	const slots = pool(env);
-	const entry = await slots.lookup(slot);
+	const entry = await withPool(env, async (p) => p.lookup(slot));
 	// rpc-compat: best effort, never on the response path; a pool on older code (mid-deploy) may lack touch().
-	if (entry) ctx.waitUntil(Promise.resolve().then(() => slots.touch(slot)).catch(() => {}));
+	if (entry) ctx.waitUntil(Promise.resolve().then(() => pool(env).touch(slot)).catch(() => {}));
 	if (!entry) return text("BetterYTS: this slot is empty or expired. Search again.\n", 404);
 
 	switch (entry.kind) {
