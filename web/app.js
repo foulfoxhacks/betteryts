@@ -127,6 +127,10 @@ const statusEl = $("#status");
 const VIEWS = { home: ["#home", "#hero"], results: ["#results-view"], library: ["#library-view"], channel: ["#channel-view"], playlist: ["#playlist-view"], link: ["#link-view"] };
 let currentView = "";
 
+let pageTitle = document.title;
+/** The tab's title while a video is open; closing it brings the page's own title back. */
+const titleWatch = (title) => (document.title = title ? `${title} · BetterYTS` : pageTitle);
+
 function showView(name, title) {
 	currentView = name;
 	for (const [view, sels] of Object.entries(VIEWS)) for (const s of sels) $(s).hidden = view !== name;
@@ -138,7 +142,8 @@ function showView(name, title) {
 		if (hadFocus) input.focus();
 	}
 	for (const a of $$("[data-nav]")) a.classList.toggle("active", (a.dataset.nav === "library" && name === "library") || (a.dataset.nav === "search" && (name === "home" || name === "results")));
-	document.title = title ? `${title} · BetterYTS by FoulFoxHacks` : "BetterYTS by FoulFoxHacks — Ad-free YouTube Search for the Web & VRChat";
+	pageTitle = title ? `${title} · BetterYTS by FoulFoxHacks` : "BetterYTS by FoulFoxHacks — Ad-free YouTube Search for the Web & VRChat";
+	if (!watch.open) document.title = pageTitle;
 	document.body.classList.toggle("with-guide", name !== "home");
 	$("#guide").hidden = name === "home";
 	renderGuide();
@@ -1428,6 +1433,7 @@ async function openWatch(id, item = {}, { start = 0 } = {}) {
 		o.textContent = `Original title: ${item.title}`;
 		o.hidden = false;
 	}
+	titleWatch(item.branding?.title || item.title);
 	const ytUrl = `https://www.youtube.com/watch?v=${id}${list ? `&list=${list}` : ""}`;
 	$("#watch-yt").href = ytUrl;
 	$("#copy-yt").onclick = () => copy(ytUrl);
@@ -1572,6 +1578,7 @@ async function openWatchDetailsOnly(id) {
 function fillDetails(d, item) {
 	const title = on("dearrow") && d.dearrow?.title ? d.dearrow.title : d.title;
 	$("#watch-title").textContent = title || item.title || "Video";
+	titleWatch(title || item.title);
 	if (title && d.title && title !== d.title) {
 		const o = $("#watch-original");
 		o.textContent = `Original title: ${d.title}`;
@@ -2648,6 +2655,7 @@ function closeWatch({ leaveRoom: leave = true } = {}) {
 	activeChapterStart = -1;
 	if (leave) leaveRoom();
 	if (watch.open) watch.close();
+	titleWatch();
 }
 
 function requestCloseWatch() {

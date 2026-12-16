@@ -44,6 +44,20 @@ test("app update: no manifest when a release lacks what the updater checks", asy
 	assert.equal(await manifest("https://x", github({ apk: false })), null, "no sideload APK");
 });
 
+test("app update: a failed download is asked for again", async () => {
+	const gh = github();
+	const failed = new Set<string>();
+	const flaky = (async (url: string, init?: RequestInit) => {
+		if (url !== RELEASES && !failed.has(url)) {
+			failed.add(url);
+			return new Response("busy", { status: 503 });
+		}
+		return gh(url, init);
+	}) as typeof fetch;
+	assert.equal((await manifest("https://x", flaky))?.versionCode, 1030);
+	assert.equal(failed.size, 3);
+});
+
 test("app update: only successful GitHub answers are edge-cached", async () => {
 	const seen: { url: string; init?: RequestInit }[] = [];
 	await manifest("https://x", github({}, seen));
