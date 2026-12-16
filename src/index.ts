@@ -664,7 +664,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const song = raw("track") ? { track: raw("track"), artist: raw("artist") } : songOf(raw("title"), raw("channel"));
 		if (!song.track || !song.artist) return errorJson("Pass title & channel, or track & artist", 400);
 		const duration = Math.round(Number(p.get("duration")) || 0) || undefined;
-		const key = `lyrics/${song.artist.toLowerCase()}|${song.track.toLowerCase()}|${duration ?? ""}`;
+		const key = `lyrics/v2/${song.artist.toLowerCase()}|${song.track.toLowerCase()}|${duration ?? ""}`;
 		return cached(key, ctx, async () => {
 			const found = await lrclib(song.track, song.artist, duration).catch(() => undefined);
 			if (found === undefined) return errorJson("The lyrics service didn't answer", 502);

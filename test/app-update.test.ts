@@ -5,14 +5,17 @@ import { test } from "node:test";
 import { APK_PATH, apkResponse, DOWNLOAD, isApkPath, manifest, PACKAGE, RELEASES, SIGNER_SHA256 } from "../src/lib/app-update.ts";
 
 const SHA = "a".repeat(64);
+const TAG = "https://github.com/foulfoxhacks/betteryts-music/releases/download/v0.10.0-build.30";
 type Opts = { sums?: string; info?: string; apk?: boolean; api?: boolean };
 function github(o: Opts = {}, seen: { url: string; init?: RequestInit }[] = []) {
 	return (async (url: string, init?: RequestInit) => {
 		seen.push({ url, init });
 		if (url === RELEASES) return o.api === false ? new Response("rate limited", { status: 403 }) : Response.json({ body: "What's new\r\n\r\n\r\n- Sync", published_at: "2026-11-28T00:00:00Z" });
-		if (url === `${DOWNLOAD}/SHA256SUMS.txt`) return new Response(o.sums ?? `${SHA}  app-sideload-release.apk\nffff  other.aab\n`);
+		// The default BUILD-INFO names build 30, so its files come from that release, not "latest".
+		const base = o.info === undefined ? TAG : DOWNLOAD;
+		if (url === `${base}/SHA256SUMS.txt`) return new Response(o.sums ?? `${SHA}  app-sideload-release.apk\nffff  other.aab\n`);
 		if (url === `${DOWNLOAD}/BUILD-INFO.txt`) return o.info === "" ? new Response("missing", { status: 404 }) : new Response(o.info ?? "Version: 0.10.0\nVersionCode: 1030\nBuild: 30\n");
-		if (url === `${DOWNLOAD}/app-sideload-release.apk`) return o.apk === false ? new Response("missing", { status: 404 }) : new Response(null, { headers: { "Content-Length": "15000000" } });
+		if (url === `${base}/app-sideload-release.apk`) return o.apk === false ? new Response("missing", { status: 404 }) : new Response(null, { headers: { "Content-Length": "15000000" } });
 		return new Response("missing", { status: 404 });
 	}) as typeof fetch;
 }

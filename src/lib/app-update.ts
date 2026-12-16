@@ -13,6 +13,11 @@ const REPO = "foulfoxhacks/betteryts-music";
 export const DOWNLOAD = `https://github.com/${REPO}/releases/latest/download`;
 /** The same APK under its own release: a manifest's checksum must match its download after the next release too. */
 const PINNED = /^\/app\/BetterYTS-Music-(\d+(?:\.\d+){1,3}-build\.\d+)\.apk$/;
+/** Where a pinned (or the latest) APK's release files are downloaded from. */
+export const releaseUrl = (path: string) => {
+	const tag = PINNED.exec(path)?.[1];
+	return tag ? `https://github.com/${REPO}/releases/download/v${tag}` : DOWNLOAD;
+};
 export const isApkPath = (path: string) => path === APK_PATH || PINNED.test(path);
 export const RELEASES = `https://api.github.com/repos/${REPO}/releases/latest`;
 export const APK_PATH = "/app/BetterYTS-Music-latest.apk";
@@ -26,14 +31,14 @@ const CACHE = { cacheTtlByStatus: { "200-299": 600, "300-599": 0 } };
 const get = (f: typeof fetch, url: string, init: RequestInit = {}) => f(url, { headers: UA, cf: CACHE, ...init } as RequestInit);
 
 /** A release file, asked for twice: GitHub's download links fail now and then from Workers. */
-async function release(f: typeof fetch, name: string, init?: RequestInit): Promise<Response> {
-	const first = await get(f, `${DOWNLOAD}/${name}`, init).catch(() => null);
-	return first?.ok ? first : get(f, `${DOWNLOAD}/${name}`, init);
+async function release(f: typeof fetch, url: string, init?: RequestInit): Promise<Response> {
+	const first = await get(f, url, init).catch(() => null);
+	return first?.ok ? first : get(f, url, init);
 }
 
 /** A small text file from the release, or the HTTP status it failed with. */
-async function text(f: typeof fetch, name: string): Promise<string | number> {
-	const res = await release(f, name);
+async function text(f: typeof fetch, url: string): Promise<string | number> {
+	const res = await release(f, url);
 	if (!res.ok) return res.status;
 	const t = await res.text();
 	return t.length <= 64_000 ? t : 413;
@@ -54,21 +59,24 @@ export let lastMiss = "";
 
 /** The update manifest for the app, or null when the release lacks what the updater needs. */
 export async function manifest(origin: string, f: typeof fetch = fetch): Promise<Record<string, unknown> | null> {
-	const [sums, info, size, rel] = await Promise.all([
-		text(f, "SHA256SUMS.txt"),
-		text(f, "BUILD-INFO.txt"),
-		release(f, APK_NAME, { method: "HEAD" }).then((r) => (r.ok ? Number(r.headers.get("Content-Length")) : -r.status)),
+	// BUILD-INFO first: it names the release, and everything else comes from that one, so a release
+	// published in between can't mix its checksum with this one's download.
+	const info = await text(f, `${DOWNLOAD}/BUILD-INFO.txt`);
+	const build = /^Build:\s*(\d+)\s*$/m.exec(String(info))?.[1];
+	const name = /^Version:\s*(\S+)\s*$/m.exec(String(info))?.[1];
+	const pinned = `/app/BetterYTS-Music-${name}-build.${build}.apk`;
+	const path = PINNED.test(pinned) ? pinned : APK_PATH;
+	const [sums, size, rel] = await Promise.all([
+		text(f, `${releaseUrl(path)}/SHA256SUMS.txt`),
+		release(f, `${releaseUrl(path)}/${APK_NAME}`, { method: "HEAD" }).then((r) => (r.ok ? Number(r.headers.get("Content-Length")) : -r.status)),
 		notes(f),
 	]);
 	const sha = String(sums).split("\n").map((l) => l.trim().split(/\s+/)).find((p) => p[1] === APK_NAME)?.[0]?.toLowerCase();
 	const code = Number(/^VersionCode:\s*(\d+)\s*$/m.exec(String(info))?.[1]);
-	const build = /^Build:\s*(\d+)\s*$/m.exec(String(info))?.[1];
-	const name = /^Version:\s*(\S+)\s*$/m.exec(String(info))?.[1];
 	if (!sha || !/^[0-9a-f]{64}$/.test(sha) || !Number.isInteger(code) || code <= 0 || !name || !(size > 0)) {
 		lastMiss = `sums:${typeof sums === "number" ? sums : "ok"} info:${typeof info === "number" ? info : "ok"} apk:${size}`;
 		return null;
 	}
-	const pinned = `/app/BetterYTS-Music-${name}-build.${build}.apk`;
 	const body = (rel.body ?? "").replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 600);
 	return {
 		packageName: PACKAGE,
@@ -77,14 +85,13 @@ export async function manifest(origin: string, f: typeof fetch = fetch): Promise
 		notes: body || `BetterYTS Music ${name}`,
 		released: rel.published_at ?? null,
 		signerSha256: SIGNER_SHA256,
-		apk: { url: origin + (PINNED.test(pinned) ? pinned : APK_PATH), size, sha256: sha },
+		apk: { url: origin + path, size, sha256: sha },
 	};
 }
 
 /** Streams a release's sideload APK (the latest, or the one a manifest names) from GitHub (the updater verifies size, hash and signature). */
 export async function apkResponse(path: string = APK_PATH, f: typeof fetch = fetch): Promise<Response | null> {
-	const tag = PINNED.exec(path)?.[1];
-	const res = await f(`${tag ? `https://github.com/${REPO}/releases/download/v${tag}` : DOWNLOAD}/${APK_NAME}`, { headers: UA });
+	const res = await f(`${releaseUrl(path)}/${APK_NAME}`, { headers: UA });
 	if (!res.ok || !res.body) return null;
 	const len = res.headers.get("Content-Length");
 	return new Response(res.body, {

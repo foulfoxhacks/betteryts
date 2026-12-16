@@ -94,6 +94,7 @@ export async function lrclib(track: string, artist: string, duration?: number): 
 	// LRCLIB takes songs up to an hour and answers 400 past that. Asking without the length would
 	// match a mix or a finished stream to some shorter song's lyrics.
 	if (duration && duration > 3600) return null;
+	if (duration && duration < 1) duration = undefined;
 	const get = async (path: string): Promise<unknown> => {
 		const res = await fetch(`https://lrclib.net/api/${path}`, { headers: { "User-Agent": UA } });
 		if (res.status === 404) return null;
