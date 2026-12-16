@@ -488,8 +488,8 @@ test("routes: app update falls back to the last good manifest, then a 503", asyn
 	}
 });
 
-test("routes: lyrics for videos over an hour don't send LRCLIB a duration it rejects", async () => {
-	upstream = (url) => new URL(url).searchParams.has("duration") ? new Response("bad duration", { status: 400 }) : new Response("", { status: 404 });
+test("routes: videos over an hour get no lyrics, not another song's", async () => {
+	upstream = () => Response.json({ duration: 180, syncedLyrics: "[00:01.00]some other song" });
 	const r = await call("/api/lyrics?title=lofi+radio&channel=Lofi+Girl&duration=121601512");
 	assert.equal(r.status, 200);
 	assert.equal(((await r.json()) as { lyrics: unknown }).lyrics, null);

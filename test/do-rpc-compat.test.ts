@@ -12,8 +12,9 @@
 //     old code may call it. Remove the method from the snapshot only once no live Worker calls it.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { Room } from "../src/rooms/room.ts";
 import { StreamSession } from "../src/stream/session.ts";
@@ -21,7 +22,7 @@ import { SyncVault } from "../src/sync/vault.ts";
 import { VrcLinks } from "../src/vrc/links.ts";
 import { VrcPool } from "../src/vrc/pool.ts";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const classes: Record<string, { cls: { prototype: object }; file: string }> = {
 	Room: { cls: Room, file: "src/rooms/room.ts" },
 	StreamSession: { cls: StreamSession, file: "src/stream/session.ts" },
@@ -65,7 +66,7 @@ test("do rpc: Worker code only depends on methods production already has", () =>
 			// Calls on a stub, not a class calling its own method of the same name (this.m()).
 			const call = new RegExp(`(?<!\\bthis)\\.${m}\\s*\\(`);
 			for (const path of files) {
-				if (relative(root, path) === file) continue; // the class itself (this.m())
+				if (relative(root, path).split(sep).join("/") === file) continue; // the class itself (this.m())
 				const lines = readFileSync(path, "utf8").split("\n");
 				lines.forEach((line, i) => {
 					if (call.test(line) && !/rpc-compat:/.test(line) && !/rpc-compat:/.test(lines[i - 1] ?? "")) {
