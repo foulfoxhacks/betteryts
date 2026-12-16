@@ -39,7 +39,7 @@ export { Room } from "./rooms/room.ts";
 export { StreamSession } from "./stream/session.ts";
 export { SyncVault } from "./sync/vault.ts";
 import { syncRoutes } from "./sync/routes.ts";
-import { APK_PATH, apkResponse, lastMiss, manifest as appManifest } from "./lib/app-update.ts";
+import { isApkPath, apkResponse, lastMiss, manifest as appManifest } from "./lib/app-update.ts";
 import type { SyncVault } from "./sync/vault.ts";
 
 import { currentPosition, newHostKey, newRoomCode, ROOM_CODE_RE, originAllowed } from "./rooms/protocol.ts";
@@ -624,7 +624,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	// ---- JSON API ----
 	// BetterYTS Music self-update: built from the app's latest GitHub Release (src/lib/app-update.ts).
 	if (path === "/app/update.json") return appUpdate(url.origin, ctx);
-	if (path === APK_PATH) return (await apkResponse().catch(() => null)) ?? errorJson("No release APK available right now", 503);
+	if (isApkPath(path)) return (await apkResponse(path).catch(() => null)) ?? errorJson("No release APK available right now", 503);
 	if (path === "/api" || path === "/api/") return apiIndex(url.origin);
 	if (path === "/api/health") return json({ ok: true, version: VERSION, build: BUILD });
 	if (path === "/api/health/vrchat") return vrcHealth(env);
@@ -664,7 +664,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 		const song = raw("track") ? { track: raw("track"), artist: raw("artist") } : songOf(raw("title"), raw("channel"));
 		if (!song.track || !song.artist) return errorJson("Pass title & channel, or track & artist", 400);
 		const duration = Math.round(Number(p.get("duration")) || 0) || undefined;
-		const key = `lyrics/${song.artist.toLowerCase()}|${song.track.toLowerCase()}|${duration ?? ""}`;
+		const key = `lyrics/v2/${song.artist.toLowerCase()}|${song.track.toLowerCase()}|${duration ?? ""}`;
 		return cached(key, ctx, async () => {
 			const found = await lrclib(song.track, song.artist, duration).catch(() => undefined);
 			if (found === undefined) return errorJson("The lyrics service didn't answer", 502);

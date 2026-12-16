@@ -180,7 +180,7 @@ If `cf` can't reach Cloudflare (IPv6 trouble on some networks), deploy with
 **Releasing BetterYTS Music:** every passing build of `foulfoxhacks/betteryts-music`'s main branch
 publishes a GitHub Release (signed sideload APK, `SHA256SUMS.txt`, `BUILD-INFO.txt`).
 `/app/update.json` is built from the latest one (`src/lib/app-update.ts`, cached 10 minutes) and the
-APK streams through `/app/BetterYTS-Music-latest.apk`; nothing here needs redeploying. When GitHub
+APK streams through a link pinned to its release (`/app/BetterYTS-Music-latest.apk` is always the newest); nothing here needs redeploying. When GitHub
 can't be reached it serves the last good manifest (kept a day), then a 503, so phones try again. Installed sideloaded apps
 pick the update up within a few hours.
 
