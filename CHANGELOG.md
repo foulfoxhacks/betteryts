@@ -3,6 +3,14 @@
 BetterYTS by FoulFoxHacks — created by Sammy The Femboy Puppy. Site/API versions; the VRChat
 packages and BetterYTS Music have their own changelogs.
 
+## Unreleased (not deployed)
+
+- **Open videos for VRChat worlds:** `/vrc/search?src=open&q=` finds videos on PeerTube sites and
+  redirects world players to the video's own stream, so playback doesn't need VRChat's YouTube
+  support. No video is stored or relayed. Videos that would play without sound are left out.
+- **Status page:** `/status` and `/api/status`, with live checks and whether videos are really
+  starting in VRChat, from anonymous world reports (`/vrc/report/{youtube|open}/{ok|fail}`).
+
 ## 1.1.1 (proposed, not deployed)
 
 ### Security
