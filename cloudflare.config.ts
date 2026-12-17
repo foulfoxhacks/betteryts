@@ -29,6 +29,8 @@ export default defineConfig({
 			StreamSession: exports.durableObject({ storage: "sqlite" }),
 			// Encrypted library sync: one object per vault, ciphertext only (src/sync/vault.ts).
 			SyncVault: exports.durableObject({ storage: "sqlite" }),
+			// BetterYTS Music update info: one object that watches GitHub for releases (src/lib/app-release.ts).
+			AppRelease: exports.durableObject({ storage: "sqlite" }),
 		},
 		env: {
 			ASSETS: bindings.assets(),
@@ -37,6 +39,7 @@ export default defineConfig({
 			ROOMS: bindings.durableObject({ worker: "betteryts", exportName: "Room" }),
 			STREAM: bindings.durableObject({ worker: "betteryts", exportName: "StreamSession" }),
 			SYNC: bindings.durableObject({ worker: "betteryts", exportName: "SyncVault" }),
+			RELEASE: bindings.durableObject({ worker: "betteryts", exportName: "AppRelease" }),
 			// Composites in-world thumbnail sheets without spending Worker CPU.
 			// dev.remote: the local Images stub can't composite (draw), so dev uses the real service.
 			IMAGES: bindings.images({ dev: { remote: true } }),

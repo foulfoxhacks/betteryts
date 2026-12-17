@@ -8,6 +8,7 @@ import { namespace, fakeClock } from "./support/do.ts";
 import { redactUrl } from "../src/lib/http.ts";
 import { VrcPool } from "../src/vrc/pool.ts";
 import { VrcLinks } from "../src/vrc/links.ts";
+import { AppRelease } from "../src/lib/app-release.ts";
 import { SyncVault } from "../src/sync/vault.ts";
 import { POOL_SIZE } from "../src/vrc/protocol.ts";
 
@@ -492,43 +493,46 @@ test("vrc slot: still redirects when the pool runs older code without touch() (m
 	}
 });
 
-test("routes: app update falls back to the last good manifest, then a 503", async () => {
-	const originalCache = Object.getOwnPropertyDescriptor(globalThis, "caches");
-	const store = new Map<string, Response>();
-	Object.defineProperty(globalThis, "caches", { configurable: true, value: { default: {
-		match: async (key: Request) => store.get(key.url)?.clone(),
-		put: async (key: Request, value: Response) => { store.set(key.url, value.clone()); },
-	} } });
+test("routes: app update comes from its object, or straight from GitHub while a deploy rolls out", async () => {
+	const bindings = env as unknown as { RELEASE?: unknown };
+	const github = (url: string) => url.endsWith("SHA256SUMS.txt") ? new Response(`${"a".repeat(64)}  app-sideload-release.apk\n`)
+		: url.endsWith("BUILD-INFO.txt") ? new Response("Version: 0.10.0\nVersionCode: 183\nBuild: 170\n")
+		: url.endsWith(".apk") ? new Response(null, { headers: { "Content-Length": "100" } })
+		: new Response("", { status: 403 });
 	try {
-		upstream = () => new Response("busy", { status: 503 });
-		const none = await call("/app/update.json");
-		assert.equal(none.status, 503, "never an old hard-coded version");
-		assert.equal(none.headers.get("X-Update-Miss"), "sums:503 info:503 apk:-503");
-		assert.equal(store.size, 0);
+		for (const setup of [() => (bindings.RELEASE = namespace(AppRelease)), () => delete bindings.RELEASE]) {
+			setup();
+			upstream = () => new Response("busy", { status: 429 });
+			const none = await call("/app/update.json");
+			assert.equal(none.status, 503, "never an old hard-coded version");
+			assert.equal(none.headers.get("X-Update-Miss"), "sums:429 info:429 apk:-429");
 
-		upstream = (url) => url.endsWith("SHA256SUMS.txt") ? new Response(`${"a".repeat(64)}  app-sideload-release.apk\n`)
-			: url.endsWith("BUILD-INFO.txt") ? new Response("Version: 0.10.0\nVersionCode: 183\n")
-			: url.endsWith(".apk") ? new Response(null, { headers: { "Content-Length": "100" } })
-			: new Response("", { status: 403 });
-		const fresh = await call("/app/update.json");
-		assert.equal(fresh.headers.get("X-Cache"), "MISS");
-		assert.equal(fresh.headers.get("Cache-Control"), "public, max-age=600");
+			setup();
+			upstream = github;
+			const res = await call("/app/update.json");
+			assert.equal(res.status, 200);
+			const m = (await res.json()) as { versionCode: number; apk: { url: string } };
+			assert.equal(m.versionCode, 183);
+			assert.equal(m.apk.url, "https://yts.foulfoxhacks.dev/app/BetterYTS-Music-0.10.0-build.170.apk");
 
-		store.delete("https://cache.betteryts.internal/app-update-v3"); // its 10 minutes are up
-		upstream = () => new Response("busy", { status: 503 });
-		const stale = await call("/app/update.json");
-		assert.equal(stale.status, 200);
-		assert.equal(stale.headers.get("X-Cache"), "STALE");
-		assert.equal(stale.headers.get("Cache-Control"), "no-store");
-		assert.equal(((await stale.json()) as { versionCode: number }).versionCode, 183);
+			upstream = () => Promise.reject(new Error("offline"));
+			const next = await call("/app/update.json");
+			if (bindings.RELEASE) assert.equal(next.status, 200, "the object's copy, without asking GitHub");
+			else assert.match(next.headers.get("X-Update-Miss") ?? "", /offline/);
+		}
+		// An old version served while GitHub refuses is shown on the ecosystem page, but not cached there.
+		const m = { versionName: "0.10.0", apk: { url: "/a" } };
+		for (const [miss, cache] of [["info:429", /no-store/], ["", /max-age/]] as const) {
+			bindings.RELEASE = { getByName: () => ({ latestApp: async () => ({ manifest: m, miss }) }) };
+			assert.match((await call("/api/ecosystem")).headers.get("Cache-Control") ?? "", cache, miss);
+		}
 	} finally {
-		if (originalCache) Object.defineProperty(globalThis, "caches", originalCache);
-		else Reflect.deleteProperty(globalThis, "caches");
+		delete bindings.RELEASE;
 	}
 });
 
-test("routes: lyrics for videos over an hour don't send LRCLIB a duration it rejects", async () => {
-	upstream = (url) => new URL(url).searchParams.has("duration") ? new Response("bad duration", { status: 400 }) : new Response("", { status: 404 });
+test("routes: videos over an hour get no lyrics, not another song's", async () => {
+	upstream = () => Response.json({ duration: 180, syncedLyrics: "[00:01.00]some other song" });
 	const r = await call("/api/lyrics?title=lofi+radio&channel=Lofi+Girl&duration=121601512");
 	assert.equal(r.status, 200);
 	assert.equal(((await r.json()) as { lyrics: unknown }).lyrics, null);
