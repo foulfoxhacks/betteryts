@@ -21,7 +21,7 @@ export default defineConfig({
 			build: {
 				rollupOptions: {
 					// Static pages: search front page, API docs, visual site map; /stream/* is the noindex Stream preview.
-					input: { main: "index.html", docs: "docs.html", sitemap: "sitemap.html", ecosystem: "ecosystem.html", privacy: "privacy.html", terms: "terms.html", stream: "stream/index.html", streamOverlay: "stream/overlay.html" },
+					input: { main: "index.html", docs: "docs.html", sitemap: "sitemap.html", ecosystem: "ecosystem.html", status: "status.html", privacy: "privacy.html", terms: "terms.html", stream: "stream/index.html", streamOverlay: "stream/overlay.html" },
 				},
 			},
 		},

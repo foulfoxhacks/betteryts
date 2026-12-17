@@ -31,7 +31,8 @@ import { lrclib, songOf } from "./lib/lyrics.ts";
 import { toProTVPlaylist } from "./lib/protv.ts";
 import { frontPageMeta, rewriteFrontPage } from "./lib/seo.ts";
 import { bestMatch, fetchSpotify, SpotifyError, spotifyRef } from "./lib/spotify.ts";
-import { vrcCapacity, vrcHealth, vrcInfo, vrcSearch, vrcSlot } from "./vrc/handlers.ts";
+import { statusReport } from "./lib/status.ts";
+import { vrcCapacity, vrcHealth, vrcInfo, vrcReport, vrcSearch, vrcSlot } from "./vrc/handlers.ts";
 
 export { VrcPool } from "./vrc/pool.ts";
 export { VrcLinks } from "./vrc/links.ts";
@@ -493,7 +494,9 @@ function apiIndex(origin: string): Response {
 				"GET /api/playlist/{id}": "A YouTube playlist's videos (paginate with ?page=)",
 				"GET /api/channel/{id|@handle}": "A channel's details and videos. tab=videos|live|shorts|playlists, page=",
 				"GET /vrc/protv.playlist?q=|list=": "ProTV playlist file from a search or playlist (n=1..500)",
-				"GET /vrc/search?q=": "In-world search for VRChat (see docs/vrchat-protocol.md)",
+				"GET /vrc/search?q=": "In-world search for VRChat (see docs/vrchat-protocol.md). src=open searches open videos (PeerTube) instead of YouTube",
+				"GET /vrc/report/{source}/{result}": "Worlds: say whether a video started (source: youtube | open, result: ok | fail). Anonymous counts for /status",
+				"GET /api/status": "Live status of search, in-world links, reported playback and VRChat",
 				"GET /api/spotify?url=": "A public Spotify playlist or album's tracks (also /api/spotify/{playlist|album}/{id})",
 				"GET /api/match?track=&artist=&duration=": "The YouTube video that best matches a song (Spotify importer)",
 				"GET /api/transcript/{id}?lang=": "A video's captions as timed lines { start, dur, text }, with the available languages",
@@ -531,8 +534,8 @@ function apiIndex(origin: string): Response {
 
 /** First path segments the u2b-style catch-all must never treat as a search. */
 const RESERVED = new Set([
-	"api", "assets", "brand", "docs", "sitemap", "ecosystem", "plugin-sandbox", "inworld", "link", "app", "privacy", "terms", "tt", "media", "favicon.ico", "robots.txt", "sitemap.xml", "llms.txt",
-	"site.webmanifest", "opensearch.xml", "llms", "robots", "stream", "_headers", "index.html", "docs.html", "sitemap.html", "ecosystem.html", "web", "vrc", "room", "auth",
+	"api", "assets", "brand", "docs", "sitemap", "ecosystem", "status", "plugin-sandbox", "inworld", "link", "app", "privacy", "terms", "tt", "media", "favicon.ico", "robots.txt", "sitemap.xml", "llms.txt",
+	"site.webmanifest", "opensearch.xml", "llms", "robots", "stream", "_headers", "index.html", "docs.html", "sitemap.html", "ecosystem.html", "status.html", "web", "vrc", "room", "auth",
 ]);
 
 /**
@@ -634,6 +637,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	if (isApkPath(path)) return (await apkResponse(path).catch(() => null)) ?? errorJson("No release APK available right now", 503);
 	if (path === "/api" || path === "/api/") return apiIndex(url.origin);
 	if (path === "/api/health") return json({ ok: true, version: VERSION, build: BUILD });
+	if (path === "/api/status") return cached("status-v1", ctx, () => statusReport(env, clientOptions(new URL(url.origin)), BUILD));
 	if (path === "/api/health/vrchat") return vrcHealth(env);
 	if (path === "/api/health/vrchat/pool") return vrcCapacity(env);
 	if (path === "/api/ecosystem") return apiEcosystem(url.origin, ctx);
@@ -720,6 +724,8 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	if (path === "/vrc/protv.playlist") return vrcProTVPlaylist(url, ctx);
 	if (path === "/vrc/info") return vrcInfo(url.origin);
 	if (path === "/vrc/search") return vrcSearch(url, env, ctx, clientOptions(url));
+	const report = /^\/vrc\/report\/([a-z]+)\/(ok|fail)$/.exec(path);
+	if (report) return vrcReport(report[1], report[2], env, req.headers.get("CF-Connecting-IP") ?? "unknown");
 	const slotMatch = /^\/vrc\/p\/(\d{1,6})$/.exec(path);
 	if (slotMatch) return vrcSlot(slotMatch[1], env, ctx, url.origin, clientOptions(url).clientVersion, req.headers.get("CF-Connecting-IP") ?? "unknown");
 	if (path.startsWith("/vrc/")) return text("BetterYTS: unknown /vrc endpoint. See /docs#vrchat-world\n", 404);

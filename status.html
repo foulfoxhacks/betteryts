@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Status — Is BetterYTS Working? · BetterYTS by FoulFoxHacks</title>
+		<meta name="description" content="Live status of BetterYTS search, in-world video links and VRChat playback." />
+		<meta name="keywords" content="BetterYTS status, VRChat video player not working, VRChat YouTube status" />
+		<meta name="author" content="Sammy The Femboy Puppy (FoulFoxHacks)" />
+		<meta name="publisher" content="FoulFoxHacks" />
+		<meta name="robots" content="index, follow, max-image-preview:large" />
+		<link rel="canonical" href="https://yts.foulfoxhacks.dev/status" />
+		<link rel="author" href="https://akasammythepuppy.me" />
+		<link rel="sitemap" type="application/xml" title="Sitemap" href="/sitemap.xml" />
+		<link rel="search" type="application/opensearchdescription+xml" title="BetterYTS" href="/opensearch.xml" />
+		<link rel="icon" href="/favicon.ico" sizes="any" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32x32.png" />
+		<link rel="icon" type="image/png" sizes="16x16" href="/brand/favicon-16x16.png" />
+		<link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
+		<link rel="manifest" href="/site.webmanifest" />
+		<meta name="theme-color" content="#242526" />
+		<meta property="og:type" content="website" />
+		<meta property="og:site_name" content="BetterYTS by FoulFoxHacks" />
+		<meta property="og:locale" content="en_US" />
+		<meta property="og:url" content="https://yts.foulfoxhacks.dev/status" />
+		<meta property="og:title" content="BetterYTS Status" />
+		<meta property="og:description" content="Live status of BetterYTS search, in-world video links and VRChat playback." />
+		<meta property="og:image" content="https://yts.foulfoxhacks.dev/brand/og-image.png" />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content="BetterYTS by FoulFoxHacks — independent video discovery for web and VRChat" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content="BetterYTS Status" />
+		<meta name="twitter:description" content="Live status of BetterYTS search, in-world video links and VRChat playback." />
+		<meta name="twitter:image" content="https://yts.foulfoxhacks.dev/brand/og-image.png" />
+		<link rel="stylesheet" href="/web/styles.css" />
+	</head>
+	<body>
+		<a class="skip-link" href="#main">Skip to content</a>
+		<div id="announce" class="announce" hidden>
+			<p><b>Beta</b> Endpoints and options may still change. Found a bug? <a href="https://github.com/foulfoxhacks/betteryts/issues" target="_blank" rel="noopener">Open an issue on GitHub</a>.</p>
+			<button type="button" class="announce-close" aria-label="Dismiss announcement">
+				<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L12 13.4l-6.3 6.3-1.4-1.4 6.3-6.3-6.3-6.3 1.4-1.4 6.3 6.3 6.3-6.3z" /></svg>
+			</button>
+		</div>
+
+		<nav class="navbar" id="navbar" aria-label="Main">
+			<div class="navbar-inner">
+				<button type="button" class="icon-btn menu-btn" id="menu-btn" aria-label="Open menu" aria-expanded="false" aria-controls="nav-links">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z" /></svg>
+				</button>
+				<a class="brand" href="/" aria-label="BetterYTS home">
+					<img src="/brand/logo-64.png" alt="BetterYTS logo — Sammy The Femboy Puppy" width="32" height="32" />
+					<span class="brand-text"><b>BetterYTS</b><small>by FoulFoxHacks</small></span>
+				</a>
+				<div class="nav-links" id="nav-links">
+					<a class="nav-link" href="/?view=library">Library</a>
+					<a class="nav-link" href="/docs">Docs</a>
+					<a class="nav-link" href="/docs#redirects">VRChat</a>
+					<a class="nav-link" href="/ecosystem">Ecosystem</a>
+				</div>
+				<div class="nav-right">
+					<a class="nav-link github" href="https://github.com/foulfoxhacks/betteryts" target="_blank" rel="noopener">
+						GitHub
+						<svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h7v7h-2V6.4l-9.3 9.3-1.4-1.4L17.6 5H14zM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" /></svg>
+					</a>
+					<a class="button small primary" href="/">Try it</a>
+				</div>
+			</div>
+		</nav>
+		<header class="hero hero-compact">
+			<div class="container">
+				<p class="breadcrumbs hero-crumbs"><a href="/">Home</a> › Status</p>
+				<h1 class="hero-title">BetterYTS status</h1>
+				<p class="hero-subtitle" id="status-summary" role="status">Checking…</p>
+			</div>
+		</header>
+
+		<main id="main" class="container status-page">
+			<ul class="status-list" id="status-list" aria-label="Services"></ul>
+			<p class="fine" id="status-time"></p>
+			<noscript><p>This page needs JavaScript. The same data is at <a href="/api/status">/api/status</a>.</p></noscript>
+			<section class="status-help" aria-labelledby="status-help-title">
+				<h2 id="status-help-title">Video won't play in VRChat?</h2>
+				<ol>
+					<li>Turn on <b>Allow Untrusted URLs</b> in VRChat: Settings › Comfort &amp; Safety.</li>
+					<li>Wait five seconds between videos. VRChat limits how often a world can load one.</li>
+					<li>If YouTube is down above, try an <b>open video</b>. Those come from PeerTube sites and don't need VRChat's YouTube support.</li>
+				</ol>
+				<p>YouTube links are opened by VRChat's own software, so BetterYTS can't repair them when VRChat's YouTube support breaks. BetterYTS doesn't store or relay any videos.</p>
+			</section>
+		</main>
+
+		<footer class="footer">
+			<div class="container">
+				<div class="footer-top">
+					<div class="footer-brand">
+						<a class="brand" href="/" aria-label="BetterYTS home">
+							<img src="/brand/logo-64.png" alt="" width="32" height="32" />
+							<span class="brand-text"><b>BetterYTS</b><small>by FoulFoxHacks</small></span>
+						</a>
+						<p>Independent video discovery and integration tools for the web, Android and VRChat. Open source, no accounts, no tracking.</p>
+						<p class="footer-build">Web <span class="ver" data-version="web">v1.1.0</span> · build <span data-build>…</span></p>
+					</div>
+					<nav class="footer-cols" aria-label="Footer">
+						<div>
+							<p class="footer-title">Product</p>
+							<ul class="footer-versions">
+								<li><a href="/">Web search</a></li>
+								<li><a href="/?view=library" data-internal>Library</a></li>
+								<li><a href="/ecosystem#music">BetterYTS Music</a> <span class="ver" data-version="music">v0.9.2</span></li>
+								<li><a href="/ecosystem#vrchat">VRChat packages</a> <span class="ver" data-version="vrchat">v1.0.1</span></li>
+								<li><a href="/ecosystem">Ecosystem</a></li>
+							</ul>
+						</div>
+						<div>
+							<p class="footer-title">Developers</p>
+							<ul>
+								<li><a href="/docs">API reference</a> <span class="ver" data-version="api">v1.1.0</span></li>
+								<li><a href="/docs#redirects">VRChat redirects</a></li>
+								<li><a href="/docs#operators">Search operators</a></li>
+								<li><a href="/docs#plugins">Community plugins</a></li>
+								<li><a href="/api/openapi.json">OpenAPI spec</a></li>
+							</ul>
+						</div>
+						<div>
+							<p class="footer-title">Community</p>
+							<ul>
+								<li><a href="https://github.com/foulfoxhacks/betteryts" target="_blank" rel="noopener">GitHub</a></li>
+								<li><a href="https://github.com/foulfoxhacks/betteryts/issues" target="_blank" rel="noopener">Report an issue</a></li>
+								<li><a href="https://github.com/foulfoxhacks/betteryts/blob/main/README.md" target="_blank" rel="noopener">Self-host it</a></li>
+								<li><a href="https://akasammythepuppy.me" target="_blank" rel="noopener author">Creator: akasammythepuppy</a></li>
+							</ul>
+						</div>
+						<div>
+							<p class="footer-title">Powered by</p>
+							<ul>
+								<li><a href="https://sponsor.ajay.app" target="_blank" rel="noopener">SponsorBlock</a></li>
+								<li><a href="https://dearrow.ajay.app" target="_blank" rel="noopener">DeArrow</a></li>
+								<li><a href="https://returnyoutubedislike.com" target="_blank" rel="noopener">Return YouTube Dislike</a></li>
+								<li><a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a></li>
+							</ul>
+						</div>
+					</nav>
+				</div>
+				<div class="footer-bottom">
+					<p class="copyright">© 2026 BetterYTS by FoulFoxHacks · Sammy The Femboy Puppy. Not affiliated with YouTube or Google. SponsorBlock &amp; DeArrow data is CC BY-NC-SA 4.0.</p>
+					<p class="footer-legal"><a href="/status">Status</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/sitemap">Site map</a><a href="/sitemap.xml">sitemap.xml</a><a href="/llms.txt">llms.txt</a></p>
+				</div>
+			</div>
+		</footer>
+
+		<script type="module" src="/web/status.js"></script>
+	</body>
+</html>

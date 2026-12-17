@@ -1072,3 +1072,17 @@ button:disabled { opacity: 0.45; cursor: default; }
 .skip-link:focus {
 	top: 8px;
 }
+
+/* /status */
+.status-page { padding-block: 32px 64px; max-width: 820px; }
+.status-list { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.service-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; }
+.service-row + .service-row { border-top: 1px solid var(--border); }
+.service-row b { display: block; color: var(--text-strong); }
+.service-row div span { color: var(--muted); font-size: 0.92rem; }
+.status-pill { flex: none; padding: 4px 12px; border-radius: 99px; font-size: 0.85rem; font-weight: 700; color: #10130f; background: #b9b2aa; }
+.status-pill.up { background: #6fd08c; }
+.status-pill.degraded { background: #ffc857; }
+.status-pill.down { background: #ff8a8a; }
+.status-help { margin-top: 32px; }
+.status-help li { margin-block: 6px; }

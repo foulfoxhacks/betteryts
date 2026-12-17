@@ -101,11 +101,32 @@ The world loads that URL with `VRCStringDownloader`. The response is JSON
 Optional query parameters (append after the query in the input field):
 `&live=0`, `&maxlen=600`, `&minlen=60`, `&sort=views|date|rating`, `&upload=hour|today|week|month|year`.
 
+### Open videos: `src=open`
+
+`GET /vrc/search?src=open&q={query}` searches PeerTube sites (through [Sepia Search](https://sepiasearch.org))
+instead of YouTube, in the same v1 format plus `"source": "open"`. Use
+`https://yts.foulfoxhacks.dev/vrc/search?src=open&q=` as the pre-filled prefix.
+
+- These sites publish direct stream links, so playback doesn't depend on YouTube support in VRChat's resolver.
+- Only videos with sound in the stream itself are listed. Sites that split sound from picture are skipped,
+  because a world player opens one link and would play them silently.
+- Adaptive streams offer every quality the site has (up to 4K). Plain MP4s come in one, up to 1080p where possible.
+- BetterYTS stores and relays no video: the slot redirects to the video's own site.
+- The optional parameters above don't apply. A page can have fewer than 12 results and still have a `next`.
+
+## `GET /vrc/report/{youtube|open}/{ok|fail}`
+
+A world may load one of these four fixed URLs with `VRCStringDownloader` after a video started or finally
+failed. They feed the "playing in VRChat" lines on [/status](https://yts.foulfoxhacks.dev/status). Only hourly
+totals are kept (48 hours); at most one report per caller counts every 5 seconds. It shares VRChat's limit of
+one string download per 5 seconds, so report only for the player who picked the video.
+
 ## `GET /vrc/p/{slot}`
 
 | Slot holds | Response |
 |---|---|
 | a video | `302 Location: https://www.youtube.com/watch?v={id}` |
+| an open video | `302 Location:` its direct stream (HLS or MP4) |
 | a thumbnail sheet | `200 image/jpeg` bytes directly (**not** a redirect: VRChat images can't follow redirects) |
 | a next page | `200 application/json` in the `/vrc/search` format, served directly |
 | a link poll | `200 application/json`: see [Linking](#linking) |

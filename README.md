@@ -64,6 +64,8 @@ Self-hosting? Google sign-in needs `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, 
 | `GET /api/rooms/new`, `/api/rooms/{code}`, `WS /api/rooms/{code}/ws` | Watch-party rooms (synced playback, shared queue) |
 | `GET /room/{code}` | VRChat players: 302 to what the room is playing now |
 | `GET /vrc/search?q=`, `/vrc/p/{slot}`, `/vrc/info` | In-world search for the VRChat packages ([protocol](docs/vrchat-protocol.md)) |
+| `GET /vrc/search?src=open&q=`, `/vrc/report/{source}/{ok\|fail}` | Open videos (PeerTube) for worlds, and anonymous "did it play" counts ([protocol](docs/vrchat-protocol.md#open-videos-srcopen)) |
+| `GET /status`, `/api/status` | Server status: search, world links, playback reports from worlds, VRChat |
 | `GET /vrc/protv.playlist?q=…` or `?list=…` | ProTV playlist file from a search or YouTube playlist |
 | `GET /api/transcript/{id}?lang=` | A video's captions as timed lines |
 | `GET /api/spotify?url=…`, `/api/match?track=&artist=&duration=` | Read a public Spotify playlist/album; match a song to its YouTube video |

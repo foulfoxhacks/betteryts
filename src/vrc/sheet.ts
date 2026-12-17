@@ -8,6 +8,8 @@ export const SHEET_W = SHEET.cols * SHEET.cellW; // 1280
 export const SHEET_H = SHEET.rows * SHEET.cellH; // 540
 /** The Images API allows 10 transforms per chain; composite in passes of this many draws. */
 const DRAWS_PER_PASS = 6;
+/** Resizing a picture first counts against the same limit, so those passes hold fewer. */
+const RESIZED_DRAWS_PER_PASS = 4;
 export const SHEET_BG_PATH = "/vrc/sheet-bg.png";
 
 export function sheetLayout() {
@@ -22,31 +24,43 @@ export function cellOffset(index: number): { left: number; top: number } {
 	};
 }
 
-export async function renderSheet(ids: string[], env: Env, origin: string): Promise<Response> {
+/** `ids`: YouTube video IDs, or https image links (open videos); null leaves that cell empty. */
+export async function renderSheet(ids: (string | null)[], env: Env, origin: string): Promise<Response> {
 	const bg = await env.ASSETS.fetch(new URL(SHEET_BG_PATH, origin));
 	if (!bg.ok || !bg.body) throw new Error("Sheet background asset missing");
 
 	// mqdefault is exactly 320x180 (16:9, no letterbox bars).
 	const thumbs = await Promise.all(
 		ids.slice(0, SHEET.cols * SHEET.rows).map(async (id) => {
+			if (!id) return null;
+			const link = id.startsWith("https://");
 			try {
-				const r = await fetch(`https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`, {
+				const r = await fetch(link ? id : `https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg`, {
+					signal: AbortSignal.timeout(8000),
 					cf: { cacheTtl: 86400, cacheEverything: true },
 				} as RequestInit);
-				return r.ok && r.body ? r.body : null;
+				if (!r.ok || !r.body) return null;
+				if (!link) return { body: r.body, resize: false };
+				// Other sites' pictures come in any size and type; one bad image would fail the whole sheet.
+				if (!/^image\/(jpeg|png|webp)\b/.test(r.headers.get("Content-Type") ?? "") || Number(r.headers.get("Content-Length") ?? 0) > 2_000_000) return null;
+				return { body: r.body, resize: true };
 			} catch {
 				return null;
 			}
 		}),
 	);
 
-	const cells = thumbs.flatMap((body, i) => (body ? [{ body, at: cellOffset(i) }] : []));
+	const cells = thumbs.flatMap((t, i) => (t ? [{ ...t, at: cellOffset(i) }] : []));
 	let base: ReadableStream<Uint8Array> = bg.body;
+	const perPass = cells.some((c) => c.resize) ? RESIZED_DRAWS_PER_PASS : DRAWS_PER_PASS;
 	// Every pass but the last outputs lossless PNG that the next pass draws on.
-	for (let i = 0; i < Math.max(cells.length, 1); i += DRAWS_PER_PASS) {
+	for (let i = 0; i < Math.max(cells.length, 1); i += perPass) {
 		let canvas = env.IMAGES.input(base);
-		for (const c of cells.slice(i, i + DRAWS_PER_PASS)) canvas = canvas.draw(env.IMAGES.input(c.body), c.at);
-		const last = i + DRAWS_PER_PASS >= cells.length;
+		for (const c of cells.slice(i, i + perPass)) {
+			const img = env.IMAGES.input(c.body);
+			canvas = canvas.draw(c.resize ? img.transform({ width: SHEET.cellW, height: SHEET.cellH, fit: "cover" }) : img, c.at);
+		}
+		const last = i + perPass >= cells.length;
 		if (last) {
 			const out = await canvas.output({ format: "image/jpeg", quality: 82 });
 			base = out.image();

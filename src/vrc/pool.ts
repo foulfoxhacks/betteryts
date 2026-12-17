@@ -10,12 +10,14 @@
 
 import { DurableObject } from "cloudflare:workers";
 
-import { POOL_SIZE, type SlotEntry, type SlotKind } from "./protocol.ts";
+import { POOL_SIZE, REPORT_SOURCES, type ReportSource, type SlotEntry, type SlotKind } from "./protocol.ts";
 
 export { POOL_SIZE, type SlotEntry, type SlotKind };
 
 export class VrcPool extends DurableObject<Env> {
 	private sql: SqlStorage;
+	/** Last report per caller, in memory only: addresses are never stored. */
+	private reporters = new Map<string, number>();
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -25,6 +27,7 @@ export class VrcPool extends DurableObject<Env> {
 		);
 		this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)");
 		this.sql.exec("CREATE INDEX IF NOT EXISTS slots_at ON slots (at, slot)");
+		this.sql.exec("CREATE TABLE IF NOT EXISTS playback (hour INTEGER NOT NULL, source TEXT NOT NULL, ok INTEGER NOT NULL, fail INTEGER NOT NULL, PRIMARY KEY (hour, source))");
 	}
 
 	/** Returns one slot per entry, reusing existing slots for keys already in the ring. */
@@ -125,6 +128,29 @@ export class VrcPool extends DurableObject<Env> {
 		const oldest = used >= POOL_SIZE ? this.sql.exec<{ at: number }>("SELECT at FROM slots ORDER BY at, slot LIMIT 1").toArray()[0]?.at : undefined;
 		const lifetimeSeconds = oldest === undefined ? null : Math.max(0, Math.floor((now - oldest) / 1000));
 		return { size: POOL_SIZE, used, free: POOL_SIZE - used, recent60s: row?.recent60s ?? 0, recent600s: row?.recent600s ?? 0, lifetimeSeconds };
+	}
+
+	/** Counts one "the video started / didn't start" from a world, at most one per caller every 5 seconds. */
+	countPlayback(source: ReportSource, ok: boolean, caller: string): boolean {
+		const now = Date.now();
+		if (now - (this.reporters.get(caller) ?? 0) < 5000) return false;
+		if (this.reporters.size >= 5000) this.reporters.clear();
+		this.reporters.set(caller, now);
+		const hour = Math.floor(now / 3_600_000);
+		this.sql.exec(
+			"INSERT INTO playback (hour, source, ok, fail) VALUES (?, ?, ?, ?) ON CONFLICT (hour, source) DO UPDATE SET ok = ok + excluded.ok, fail = fail + excluded.fail",
+			hour, source, ok ? 1 : 0, ok ? 0 : 1,
+		);
+		this.sql.exec("DELETE FROM playback WHERE hour < ?", hour - 48);
+		return true;
+	}
+
+	/** Totals for the last 24 hours. */
+	playback(): Record<ReportSource, { ok: number; fail: number }> {
+		const out = Object.fromEntries(REPORT_SOURCES.map((s) => [s, { ok: 0, fail: 0 }])) as Record<ReportSource, { ok: number; fail: number }>;
+		const rows = this.sql.exec<{ source: ReportSource; ok: number; fail: number }>("SELECT source, SUM(ok) AS ok, SUM(fail) AS fail FROM playback WHERE hour > ? GROUP BY source", Math.floor(Date.now() / 3_600_000) - 24).toArray();
+		for (const r of rows) if (out[r.source]) out[r.source] = { ok: r.ok, fail: r.fail };
+		return out;
 	}
 
 	stats(): { used: number; next: number; size: number } {
