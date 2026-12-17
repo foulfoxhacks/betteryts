@@ -382,8 +382,7 @@ async function appUpdate(origin: string): Promise<Response> {
 		got = await (env.RELEASE as unknown as DurableObjectNamespace<AppRelease>).getByName("music").latestApp();
 	} catch (e) {
 		console.warn("app update: no AppRelease object", String(e).slice(0, 120));
-		got = { manifest: await appManifest("").catch(() => null), miss: "" };
-		if (!got.manifest) got.miss = lastMiss;
+		got = await appManifest("").then((manifest) => ({ manifest, miss: manifest ? "" : lastMiss }), (err: unknown) => ({ manifest: null, miss: String(err).slice(0, 120) }));
 	}
 	const m = got.manifest;
 	const res = m
@@ -413,7 +412,8 @@ async function apiEcosystem(origin: string, ctx: ExecutionContext): Promise<Resp
 		const hasVersion = typeof version === "string" && /^[\w.-]{1,20}$/.test(version);
 		if (music && hasVersion) music.version = version;
 		// Keep the existing project schema and fallback version, but don't cache a failed release lookup.
-		return json(eco, 200, hasVersion ? (listing ? 600 : 300) : 0);
+		const fresh = hasVersion && !update?.headers.get("X-Update-Miss");
+		return json(eco, 200, fresh ? (listing ? 600 : 300) : 0);
 	});
 }
 

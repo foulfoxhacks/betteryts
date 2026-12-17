@@ -514,6 +514,17 @@ test("routes: app update comes from its object, or straight from GitHub while a 
 			const m = (await res.json()) as { versionCode: number; apk: { url: string } };
 			assert.equal(m.versionCode, 183);
 			assert.equal(m.apk.url, "https://yts.foulfoxhacks.dev/app/BetterYTS-Music-0.10.0-build.170.apk");
+
+			upstream = () => Promise.reject(new Error("offline"));
+			const next = await call("/app/update.json");
+			if (bindings.RELEASE) assert.equal(next.status, 200, "the object's copy, without asking GitHub");
+			else assert.match(next.headers.get("X-Update-Miss") ?? "", /offline/);
+		}
+		// An old version served while GitHub refuses is shown on the ecosystem page, but not cached there.
+		const m = { versionName: "0.10.0", apk: { url: "/a" } };
+		for (const [miss, cache] of [["info:429", /no-store/], ["", /max-age/]] as const) {
+			bindings.RELEASE = { getByName: () => ({ latestApp: async () => ({ manifest: m, miss }) }) };
+			assert.match((await call("/api/ecosystem")).headers.get("Cache-Control") ?? "", cache, miss);
 		}
 	} finally {
 		delete bindings.RELEASE;
