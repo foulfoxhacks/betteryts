@@ -38,8 +38,10 @@ export { VrcLinks } from "./vrc/links.ts";
 export { Room } from "./rooms/room.ts";
 export { StreamSession } from "./stream/session.ts";
 export { SyncVault } from "./sync/vault.ts";
+export { AppRelease } from "./lib/app-release.ts";
 import { syncRoutes } from "./sync/routes.ts";
 import { isApkPath, apkResponse, lastMiss, manifest as appManifest } from "./lib/app-update.ts";
+import type { AppManifest, AppRelease } from "./lib/app-release.ts";
 import type { SyncVault } from "./sync/vault.ts";
 
 import { currentPosition, newHostKey, newRoomCode, ROOM_CODE_RE, originAllowed } from "./rooms/protocol.ts";
@@ -373,16 +375,22 @@ async function vrcProTVPlaylist(url: URL, ctx: ExecutionContext): Promise<Respon
  * When GitHub doesn't answer: the last good manifest (kept a day), else a 503. Never a hard-coded
  * old version: phones read that as "up to date" and stop asking for hours.
  */
-function appUpdate(origin: string, ctx: ExecutionContext): Promise<Response> {
-	return cached("app-update-v3", ctx, async () => {
-		let miss = "";
-		const m = await appManifest(origin).catch((e: unknown) => ((miss = String(e).slice(0, 120)), null));
-		if (m) return new Response(JSON.stringify(m, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=600" } });
-		console.warn("app update: no manifest from GitHub", miss || lastMiss);
-		const res = errorJson("The latest release can't be read right now. Try again in a few minutes.", 503);
-		res.headers.set("X-Update-Miss", (miss || lastMiss).replace(/[^ -~]/g, "?"));
-		return res;
-	}, 86400);
+async function appUpdate(origin: string): Promise<Response> {
+	let got: AppManifest;
+	try {
+		// rpc-compat: while a deploy rolls out the object may not exist yet, so ask GitHub directly.
+		got = await (env.RELEASE as unknown as DurableObjectNamespace<AppRelease>).getByName("music").latestApp();
+	} catch (e) {
+		console.warn("app update: no AppRelease object", String(e).slice(0, 120));
+		got = { manifest: await appManifest("").catch(() => null), miss: "" };
+		if (!got.manifest) got.miss = lastMiss;
+	}
+	const m = got.manifest;
+	const res = m
+		? new Response(JSON.stringify({ ...m, apk: { ...m.apk, url: origin + m.apk.url } }, null, 1), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=60" } })
+		: errorJson("The latest release can't be read right now. Try again in a few minutes.", 503);
+	if (got.miss) res.headers.set("X-Update-Miss", got.miss.replace(/[^ -~]/g, "?"));
+	return res;
 }
 
 async function apiEcosystem(origin: string, ctx: ExecutionContext): Promise<Response> {
@@ -396,7 +404,7 @@ async function apiEcosystem(origin: string, ctx: ExecutionContext): Promise<Resp
 					return null;
 				}
 			})(),
-			appUpdate(origin, ctx).catch(() => null),
+			appUpdate(origin).catch(() => null),
 		]);
 		const eco = ecosystem(listing, BUILD);
 		const m = update?.ok ? await update.json().catch(() => null) as { versionName?: unknown } | null : null;
@@ -405,8 +413,7 @@ async function apiEcosystem(origin: string, ctx: ExecutionContext): Promise<Resp
 		const hasVersion = typeof version === "string" && /^[\w.-]{1,20}$/.test(version);
 		if (music && hasVersion) music.version = version;
 		// Keep the existing project schema and fallback version, but don't cache a failed release lookup.
-		const fresh = hasVersion && update?.headers.get("X-Cache") !== "STALE";
-		return json(eco, 200, fresh ? (listing ? 600 : 300) : 0);
+		return json(eco, 200, hasVersion ? (listing ? 600 : 300) : 0);
 	});
 }
 
@@ -623,7 +630,7 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 
 	// ---- JSON API ----
 	// BetterYTS Music self-update: built from the app's latest GitHub Release (src/lib/app-update.ts).
-	if (path === "/app/update.json") return appUpdate(url.origin, ctx);
+	if (path === "/app/update.json") return appUpdate(url.origin);
 	if (isApkPath(path)) return (await apkResponse(path).catch(() => null)) ?? errorJson("No release APK available right now", 503);
 	if (path === "/api" || path === "/api/") return apiIndex(url.origin);
 	if (path === "/api/health") return json({ ok: true, version: VERSION, build: BUILD });

@@ -23,6 +23,10 @@ export function doState() {
 	const kv = new Map<string, unknown>();
 	return {
 		storage: {
+			alarmAt: 0,
+			async setAlarm(at: number) {
+				this.alarmAt = at;
+			},
 			sql,
 			transactionSync<T>(fn: () => T): T {
 				sql.db.exec("BEGIN");

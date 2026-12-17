@@ -16,6 +16,7 @@ import { join, relative, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { AppRelease } from "../src/lib/app-release.ts";
 import { Room } from "../src/rooms/room.ts";
 import { StreamSession } from "../src/stream/session.ts";
 import { SyncVault } from "../src/sync/vault.ts";
@@ -24,6 +25,7 @@ import { VrcPool } from "../src/vrc/pool.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const classes: Record<string, { cls: { prototype: object }; file: string }> = {
+	AppRelease: { cls: AppRelease, file: "src/lib/app-release.ts" },
 	Room: { cls: Room, file: "src/rooms/room.ts" },
 	StreamSession: { cls: StreamSession, file: "src/stream/session.ts" },
 	SyncVault: { cls: SyncVault, file: "src/sync/vault.ts" },
