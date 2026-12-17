@@ -146,7 +146,6 @@ index.html, web/      Front page (vanilla JS, no framework): app.js, accounts.js
                       backup.js, plugins.js (+ public/plugin-sandbox.html), qr.js, room.js
 docs.html, ecosystem.html, privacy.html, sitemap.html   Other pages
 public/               favicon, _headers (CSP, HSTS, caching), robots.txt, media/ (hero video)
-public/app/           update.json for the Music app's updater; the APK is deployed, not committed
 cloudflare.config.ts  Worker config (custom domain, vars)
 test/                 Unit tests (node --test)
 ```
@@ -179,9 +178,9 @@ If `cf` can't reach Cloudflare (IPv6 trouble on some networks), deploy with
 
 **Releasing BetterYTS Music:** every passing build of `foulfoxhacks/betteryts-music`'s main branch
 publishes a GitHub Release (signed sideload APK, `SHA256SUMS.txt`, `BUILD-INFO.txt`).
-`/app/update.json` is built from the latest one (`src/lib/app-update.ts`, cached 10 minutes) and the
+`/app/update.json` is built from the latest one (`src/lib/app-update.ts`; the `AppRelease` Durable Object checks every 10 minutes) and the
 APK streams through a link pinned to its release (`/app/BetterYTS-Music-latest.apk` is always the newest); nothing here needs redeploying. When GitHub
-can't be reached it serves the last good manifest (kept a day), then a 503, so phones try again. Installed sideloaded apps
+refuses (429s, about a minute at a time) it retries after 75 seconds and phones keep getting the last good manifest; `X-Update-Miss` says why a check failed. Installed sideloaded apps
 pick the update up within a few hours.
 
 CI (`.github/workflows/ci.yml`) runs the typecheck, tests, a production build, a front-end syntax
