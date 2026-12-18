@@ -5,6 +5,15 @@ packages and BetterYTS Music have their own changelogs.
 
 ## Unreleased (not deployed)
 
+- **Stream in VRChat worlds:** a world link (`/api/stream/v1/venues/{name}`) connects a stream
+  session to a world. The server reads a Twitch channel's chat anonymously, and bots send chat over a
+  WebSocket or HTTP with the venue key. `!play`/`!sr`, `!video`, `!np`, `!queue`, `!wrong` and
+  moderators' `!skip` go through the session's normal rules. Worlds read `/vrc/live/{name}`: the
+  last chat lines, the playing request and the next ones, each with its own pool slot. Loading a
+  slot marks the request playing. Guide: `docs/stream/vrchat-world.md`.
+- **Spotify track links in requests** are matched to the same song on YouTube (title, artist,
+  length; poor matches are refused). Spotify audio itself can't play outside Spotify's apps.
+
 - **Open videos for VRChat worlds:** `/vrc/search?src=open&q=` finds videos on PeerTube sites and
   redirects world players to the video's own stream, so playback doesn't need VRChat's YouTube
   support. No video is stored or relayed. Videos that would play without sound are left out.

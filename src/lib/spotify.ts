@@ -41,6 +41,13 @@ export function spotifyRef(input: string): { kind: SpotifyKind; id: string } | n
 	return null;
 }
 
+/** A single track: open.spotify.com/track/… (any locale prefix) or spotify:track:… */
+export function spotifyTrackRef(input: string): string | null {
+	const s = input.trim();
+	const m = /^spotify:track:([A-Za-z0-9]{22})$/.exec(s) ?? /^(?:https?:\/\/)?open\.spotify\.com\/(?:intl-[a-z-]+\/)?(?:embed\/)?track\/([A-Za-z0-9]{22})/i.exec(s);
+	return m ? m[1] : null;
+}
+
 export class SpotifyError extends Error {
 	status: number;
 	constructor(message: string, status: number) {
@@ -83,6 +90,40 @@ export function parseEmbed(html: string, kind: SpotifyKind, id: string): Spotify
 		tracks,
 		mayBeTruncated: kind === "playlist" && tracks.length >= 100,
 	};
+}
+
+/** One track from its embed page: what is needed to find the same song on YouTube. */
+export function parseTrackEmbed(html: string): SpotifyTrack {
+	const m = /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+	if (!m) throw new SpotifyError("Spotify changed its page; the importer needs an update", 502);
+	let e: J;
+	try {
+		e = JSON.parse(m[1])?.props?.pageProps?.state?.data?.entity;
+	} catch {
+		throw new SpotifyError("Couldn't read Spotify's page", 502);
+	}
+	const title = typeof e?.name === "string" ? e.name.trim() : typeof e?.title === "string" ? e.title.trim() : "";
+	if (e?.type !== "track" || !title) throw new SpotifyError("Track not found", 404);
+	return {
+		spotifyId: typeof e.id === "string" ? e.id : null,
+		title,
+		artists: (Array.isArray(e.artists) ? e.artists : []).map((a: J) => String(a?.name ?? "").trim()).filter(Boolean),
+		durationMs: typeof e.duration === "number" && e.duration > 0 ? e.duration : null,
+		explicit: !!e.isExplicit,
+	};
+}
+
+export async function fetchSpotifyTrack(id: string): Promise<SpotifyTrack> {
+	if (!BASE62.test(id)) throw new SpotifyError("Track not found", 404);
+	const res = await fetch(`https://open.spotify.com/embed/track/${id}`, {
+		headers: {
+			"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36",
+			"Accept-Language": "en-US,en;q=0.8",
+		},
+	});
+	if (res.status === 404) throw new SpotifyError("Track not found", 404);
+	if (!res.ok) throw new SpotifyError(`Spotify answered HTTP ${res.status}`, 502);
+	return parseTrackEmbed(await res.text());
 }
 
 export async function fetchSpotify(kind: SpotifyKind, id: string): Promise<SpotifyCollection> {
