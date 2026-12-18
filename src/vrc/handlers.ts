@@ -246,13 +246,13 @@ export async function liveStarted(key: string): Promise<void> {
 	await ns.getByName(m[1]).started(m[2]);
 }
 
-/** /vrc/live/{name}: what a world shows and plays. Public and read-only: names and titles only. */
-export async function vrcLive(name: string): Promise<Response> {
+/** /vrc/live/{name} and /vrc/community/{name}: what a world shows and plays. Public and read-only: names and titles only. */
+export async function vrcLive(name: string, what: "feed" | "community" = "feed"): Promise<Response> {
 	const ns = venues();
 	const headers = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Access-Control-Allow-Origin": "*" };
 	if (!ns || !VENUE_RE.test(name)) return new Response(JSON.stringify({ v: 1, ok: false, message: "Unknown world link." }), { status: 404, headers });
 	try {
-		return new Response(JSON.stringify(await ns.getByName(name).feed()), { headers });
+		return new Response(JSON.stringify(await (what === "feed" ? ns.getByName(name).feed() : ns.getByName(name).community())), { headers });
 	} catch (err) {
 		console.error(JSON.stringify({ event: "venue_feed_failed", error: err instanceof Error ? err.name : "unknown" }));
 		return new Response(JSON.stringify({ v: 1, ok: false, message: "The stream link is unavailable right now." }), { status: 503, headers });

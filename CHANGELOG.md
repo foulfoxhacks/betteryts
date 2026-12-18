@@ -11,6 +11,15 @@ packages and BetterYTS Music have their own changelogs.
   moderators' `!skip` go through the session's normal rules. Worlds read `/vrc/live/{name}`: the
   last chat lines, the playing request and the next ones, each with its own pool slot. Loading a
   slot marks the request playing. Guide: `docs/stream/vrchat-world.md`.
+- **Community wall for worlds:** `/vrc/community/{name}` gives a Discord server's member and online
+  counts from its public invite (asked at most every 5 minutes, left out after 6 hours without an
+  answer), plus an announcement and up to 4 events. New world link settings: `discord`,
+  `announcement`, `events`, and `key` for clients that can't send `X-Venue-Key`.
+- **Show-only chat:** a chat line with `"commands": false` appears in the world without being acted
+  on. Chat and status also accept the venue key as a bearer token.
+- **BetterYTS Stream Desktop → world:** the app sends its TikTok, Twitch and YouTube chat to a world
+  (show-only, since the app handles the commands) and links the world to each new session. The venue
+  key stays in the system keychain.
 - **Spotify track links in requests** are matched to the same song on YouTube (title, artist,
   length; poor matches are refused). Spotify audio itself can't play outside Spotify's apps.
 

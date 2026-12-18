@@ -28,6 +28,11 @@ export const CHAT_KEEP = 60;
 export const CHAT_MAX = 300;
 /** Twitch chat stays connected this long after the world last asked for the feed (when no session is live). */
 export const IDLE_MS = 10 * 60_000;
+export const INVITE_RE = /^[A-Za-z0-9-]{2,32}$/;
+/** Discord is asked at most this often, however many worlds are open. */
+export const COUNTS_MS = 5 * 60_000;
+/** After this long without an answer the numbers are left out rather than shown as current. */
+export const COUNTS_OLD_MS = 6 * 60 * 60_000;
 const FEED_CACHE_MS = 2_000;
 const SESSION_CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
 
@@ -52,6 +57,24 @@ interface Meta {
 	twitchCommands: boolean;
 	created: number;
 	lastPoll: number;
+	/** Discord invite code whose public member counts the community wall shows. */
+	discord?: string | null;
+	announcement?: string;
+	events?: CommunityEvent[];
+}
+
+export interface CommunityEvent {
+	when: string;
+	name: string;
+}
+
+export interface VenueSettings {
+	session?: string | null;
+	twitch?: string | null;
+	twitchCommands?: boolean;
+	discord?: string | null;
+	announcement?: string;
+	events?: CommunityEvent[];
 }
 
 type ChatRow = { seq: number; at: number; platform: string; user: string; text: string; color: string; system: number };
@@ -166,6 +189,8 @@ export class StreamVenue extends DurableObject<Env> {
 	protected twitchStarting: Promise<void> = Promise.resolve();
 	private feedCache: { at: number; body: unknown } | null = null;
 	private buckets = new Map<WebSocket, Bucket>();
+	private countsAsked = 0;
+	private countsAsking: Promise<void> | null = null;
 
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
@@ -173,6 +198,7 @@ export class StreamVenue extends DurableObject<Env> {
 		sql.exec("CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)");
 		sql.exec("CREATE TABLE IF NOT EXISTS chat (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, platform TEXT NOT NULL, user TEXT NOT NULL, text TEXT NOT NULL, color TEXT NOT NULL, system INTEGER NOT NULL)");
 		sql.exec("CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL)");
+		sql.exec("CREATE TABLE IF NOT EXISTS counts (invite TEXT PRIMARY KEY, at INTEGER NOT NULL, members INTEGER NOT NULL, online INTEGER NOT NULL)");
 	}
 
 	private meta(): Meta | null {
@@ -211,12 +237,19 @@ export class StreamVenue extends DurableObject<Env> {
 	}
 
 	/** Settings (key already checked by the route). `session` was checked against its owner token there too. */
-	async configure(body: { session?: string | null; twitch?: string | null; twitchCommands?: boolean }) {
+	async configure(body: VenueSettings) {
 		const m = this.meta();
 		if (!m) return fail("not_found", "Unknown world name.", 404);
 		if (body.session !== undefined) m.session = body.session && SESSION_CODE_RE.test(body.session) ? body.session : null;
 		if (body.twitch !== undefined) m.twitch = body.twitch && TWITCH_RE.test(body.twitch.toLowerCase()) ? body.twitch.toLowerCase() : null;
 		if (body.twitchCommands !== undefined) m.twitchCommands = body.twitchCommands;
+		if (body.discord !== undefined) {
+			m.discord = body.discord && INVITE_RE.test(body.discord) ? body.discord : null;
+			this.countsAsked = 0;
+			this.ctx.storage.sql.exec("DELETE FROM counts WHERE invite <> ?", m.discord ?? "");
+		}
+		if (body.announcement !== undefined) m.announcement = worldText(body.announcement, 160);
+		if (body.events !== undefined) m.events = body.events.slice(0, 4).map((e) => ({ when: worldText(e.when, 40), name: worldText(e.name, 100) }));
 		this.saveMeta(m);
 		if (body.session !== undefined) this.system(m.session ? "A new stream is linked. Requests are open when the streamer says so." : "The stream link was removed.");
 		await this.keepTwitch(m);
@@ -233,6 +266,9 @@ export class StreamVenue extends DurableObject<Env> {
 			twitch: m.twitch,
 			twitchCommands: m.twitchCommands,
 			twitchConnected: !!this.irc,
+			discord: m.discord ?? null,
+			announcement: m.announcement ?? "",
+			events: m.events ?? [],
 			worldSeen: m.lastPoll || null,
 			bots: (this.ctx.getWebSockets?.("bot") ?? []).filter((ws) => (ws.deserializeAttachment() as { authed?: boolean } | null)?.authed).length,
 		};
@@ -412,6 +448,54 @@ export class StreamVenue extends DurableObject<Env> {
 		return body;
 	}
 
+	/**
+	 * What /vrc/community/<name> answers, for the community wall. Member counts come from Discord's
+	 * public invite data; "members" and "online" are left out when there is no recent real answer.
+	 */
+	async community() {
+		const m = this.meta();
+		if (!m) return { v: 1, ok: false, message: "This world name isn't set up yet." };
+		const now = Date.now();
+		if (m.discord && now - this.countsAsked >= COUNTS_MS) {
+			this.countsAsked = now;
+			this.countsAsking = this.refreshCounts(m.discord, now).finally(() => (this.countsAsking = null));
+		}
+		if (this.countsAsking) await this.countsAsking;
+		const c = m.discord ? this.ctx.storage.sql.exec<{ at: number; members: number; online: number }>("SELECT at, members, online FROM counts WHERE invite=?", m.discord).toArray()[0] : undefined;
+		const fresh = c && now - c.at < COUNTS_OLD_MS ? c : undefined;
+		return {
+			v: 1,
+			ok: true,
+			...(fresh ? { members: fresh.members, online: fresh.online, updated: `${new Date(fresh.at).toISOString().slice(0, 16).replace("T", " ")} UTC` } : {}),
+			message: !m.discord ? "Member numbers aren't connected." : fresh ? "" : "Discord's member numbers are unavailable right now.",
+			announcement: m.announcement ?? "",
+			events: m.events ?? [],
+		};
+	}
+
+	private async refreshCounts(invite: string, now: number): Promise<void> {
+		try {
+			const got = await this.discordCounts(invite);
+			if (got) this.ctx.storage.sql.exec("INSERT OR REPLACE INTO counts VALUES (?,?,?,?)", invite, now, got.members, got.online);
+		} catch (err) {
+			console.warn(JSON.stringify({ event: "venue_discord_failed", error: err instanceof Error ? err.name : "unknown" }));
+		}
+	}
+
+	/** Discord's public invite data: no bot and no token. Null when the invite is invalid or expired. Tests replace this. */
+	protected async discordCounts(invite: string): Promise<{ members: number; online: number } | null> {
+		const res = await fetch(`https://discord.com/api/v10/invites/${invite}?with_counts=true`, { headers: { "User-Agent": "BetterYTS (https://yts.foulfoxhacks.dev, 1)" }, signal: AbortSignal.timeout(6_000) });
+		if (!res.ok) {
+			console.warn(JSON.stringify({ event: "venue_discord_refused", status: res.status }));
+			await res.body?.cancel();
+			return null;
+		}
+		const d = (await res.json()) as { approximate_member_count?: unknown; approximate_presence_count?: unknown };
+		const members = d.approximate_member_count;
+		const online = d.approximate_presence_count;
+		return typeof members === "number" && typeof online === "number" ? { members, online } : null;
+	}
+
 	/** A world loaded a request's link (src/vrc/handlers.ts): that request is now playing. */
 	async started(requestId: string) {
 		const m = this.meta();
@@ -466,7 +550,7 @@ export class StreamVenue extends DurableObject<Env> {
 				text: msg.text as string,
 				color: typeof msg.color === "string" ? msg.color : undefined,
 				mod: msg.mod === true,
-			});
+			}, msg.commands !== false);
 			return ws.send(JSON.stringify(isFail(r) ? { type: "error", code: r.code, message: r.message, to: msg.id ?? null } : { type: "ack", to: msg.id ?? null, reply: r.reply }));
 		}
 		ws.send(JSON.stringify({ type: "error", code: "unknown_type", message: "type must be auth, chat or ping." }));

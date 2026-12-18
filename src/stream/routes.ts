@@ -30,7 +30,7 @@ import { InputError, parseSongRequestEvent, type SongRequestEvent } from "./cont
 import { normalizePolicy } from "./policy.ts";
 import { resolveMedia } from "./resolve.ts";
 import { type Fail, randomToken, SCOPES, type Scope, sha256, type StreamSession } from "./session.ts";
-import { type ChatLine, type StreamVenue, VENUE_RE } from "./venue.ts";
+import { type ChatLine, type CommunityEvent, INVITE_RE, type StreamVenue, VENUE_RE, type VenueSettings } from "./venue.ts";
 import type { ClientOptions } from "../lib/types.ts";
 import { clientNet } from "../vrc/links-core.ts";
 
@@ -113,13 +113,16 @@ async function submitAndResolve(stub: StreamSession, event: SongRequestEvent, op
 	return stub.settle(first.id, resolution);
 }
 
+const VENUE_FIELDS = ["session", "twitch", "twitchCommands", "discord", "announcement", "events", "key"];
+
 async function venueRoute(req: Request, name: string, rest: string, ns: Namespace, bearer: string, origin: string | null): Promise<Response> {
 	const vns = venues();
 	if (!vns) return fail("unavailable", "World links aren't enabled on this server.", 503);
 	if (!VENUE_RE.test(name)) return fail("invalid_input", "World names are 3-32 lowercase letters, digits or dashes.");
 	const venue = vns.getByName(name);
-	const key = req.headers.get("X-Venue-Key") ?? "";
-	const keyHash = /^[a-f0-9]{64}$/.test(key) ? await sha256(key) : "";
+	const hashKey = async (k: unknown) => (typeof k === "string" && /^[a-f0-9]{64}$/.test(k) ? sha256(k) : "");
+	// The desktop app's client only sends a bearer token, so chat and status accept the key that way too.
+	let keyHash = await hashKey(req.headers.get("X-Venue-Key") ?? (rest === "chat" || req.method === "GET" ? bearer : ""));
 	if (rest === "socket") {
 		if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail("invalid_input", "Open this as a WebSocket.", 426);
 		return venue.fetch(req);
@@ -128,7 +131,8 @@ async function venueRoute(req: Request, name: string, rest: string, ns: Namespac
 		if (req.method !== "POST") return fail("method_not_allowed", "Use POST.", 405);
 		if (!(await venue.authorized(keyHash))) return fail("unauthorized", "Send the venue key in X-Venue-Key.", 401);
 		const body = await readJson(req);
-		return reply(await venue.chat(body as unknown as ChatLine));
+		// "commands": false shows the line only: the sender already handled its commands.
+		return reply(await venue.chat(body as unknown as ChatLine, body.commands !== false));
 	}
 	if (req.method === "GET") {
 		if (!(await venue.authorized(keyHash))) return fail("unauthorized", "Send the venue key in X-Venue-Key.", 401);
@@ -137,8 +141,13 @@ async function venueRoute(req: Request, name: string, rest: string, ns: Namespac
 	if (req.method !== "POST") return fail("method_not_allowed", "Use GET or POST.", 405);
 	if (origin) return fail("forbidden", "Set up world links from an API client or BetterYTS Stream Desktop.", 403);
 	const body = await readJson(req);
-	const unknown = Object.keys(body).filter((k) => !["session", "twitch", "twitchCommands"].includes(k));
-	if (unknown.length) return fail("invalid_input", "Supported fields: session, twitch, twitchCommands.");
+	const unknown = Object.keys(body).filter((k) => !VENUE_FIELDS.includes(k));
+	if (unknown.length) return fail("invalid_input", `Supported fields: ${VENUE_FIELDS.join(", ")}.`);
+	// Linking a session uses the bearer token for the session, so the key may come in the body instead of a header.
+	if (!keyHash) keyHash = await hashKey(body.key);
+	if (body.discord !== undefined && body.discord !== null && (typeof body.discord !== "string" || !INVITE_RE.test(body.discord))) return fail("invalid_input", "discord is the code at the end of a Discord invite link, or null.");
+	if (body.announcement !== undefined && typeof body.announcement !== "string") return fail("invalid_input", "announcement is a short text.");
+	if (body.events !== undefined && (!Array.isArray(body.events) || body.events.length > 4 || !body.events.every((e) => e && typeof e === "object" && typeof (e as CommunityEvent).when === "string" && typeof (e as CommunityEvent).name === "string"))) return fail("invalid_input", "events is a list of up to 4 { when, name } entries.");
 	if (body.twitch !== undefined && body.twitch !== null && (typeof body.twitch !== "string" || !/^[a-z0-9_]{3,25}$/i.test(body.twitch))) return fail("invalid_input", "twitch is a Twitch channel name, or null.");
 	if (body.twitchCommands !== undefined && typeof body.twitchCommands !== "boolean") return fail("invalid_input", "twitchCommands must be true or false.");
 	if (body.session !== undefined && body.session !== null && (typeof body.session !== "string" || !CODE_RE.test(body.session))) return fail("invalid_input", "session is an 8-character session code, or null.");
@@ -153,7 +162,7 @@ async function venueRoute(req: Request, name: string, rest: string, ns: Namespac
 		const linked = await stub.linkVenue(caller, name);
 		if (isFail(linked)) return reply(linked);
 	}
-	const status = await venue.configure(body as { session?: string | null; twitch?: string | null; twitchCommands?: boolean });
+	const status = await venue.configure(body as VenueSettings);
 	return reply({ ...status, ...(claimed.created ? { key: claimed.key, status: 201 } : {}) });
 }
 

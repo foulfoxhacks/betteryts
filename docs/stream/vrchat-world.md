@@ -46,7 +46,12 @@ Settings, all optional, in the same POST:
 - `twitchCommands`: `false` shows Twitch chat in the world but ignores its commands. Use this when BetterYTS Stream Desktop already takes requests from the same chat, so they aren't counted twice.
 - `session`: a session code, or `null` to unlink.
 
-`GET /api/stream/v1/venues/{name}` with `X-Venue-Key` shows the settings, whether Twitch is connected, how many bots are connected and when a world last read the feed.
+- `discord`: the code at the end of a Discord invite link (`discord.gg/<code>`), or `null`. The community wall shows that server's member and online counts. Use an invite that doesn't expire.
+- `announcement`: a short text for the community wall (up to 160 characters).
+- `events`: up to 4 `{ "when": "Fri 9pm UTC", "name": "Riddim night" }` entries for the community wall.
+- `key`: the venue key, for clients that send the session owner token as `Authorization` and can't add `X-Venue-Key`.
+
+`GET /api/stream/v1/venues/{name}` with `X-Venue-Key` (or the key as a bearer token) shows the settings, whether Twitch is connected, how many bots are connected and when a world last read the feed.
 
 ## Chat commands
 
@@ -81,7 +86,21 @@ Answers appear on the world's chat wall. Bots receive them too, so they can post
    - `{"type":"now","title":"…","by":"…"}`: a request started in a world.
 4. `{"type":"ping"}` → `{"type":"pong"}`. At most 5 messages a second, 4 KB each.
 
-The same line can be sent over HTTP: `POST /api/stream/v1/venues/{name}/chat` with `X-Venue-Key` and the JSON above, without `type`.
+The same line can be sent over HTTP: `POST /api/stream/v1/venues/{name}/chat` with `X-Venue-Key` (or `Authorization: Bearer <venue key>`) and the JSON above, without `type`.
+
+Add `"commands": false` to a line (WebSocket or HTTP) to show it on the chat wall without acting on its commands. Use it when the sender already takes requests from that chat itself, so a `!play` isn't counted twice.
+
+## BetterYTS Stream Desktop
+
+The desktop app can do the bot's job. It sends every TikTok (TikFinity), Twitch and YouTube chat line it reads to the world with `commands: false`: the app already turns those commands into requests. It also links the world to each new session by itself.
+
+1. Create or connect a session in the app.
+2. Type the world link name next to **World** and switch it on.
+3. The first time, the app claims the name and keeps the venue key in the system keychain. The status line says `linked` and counts the lines sent.
+
+The app has no field for a key, so it can only use a name it claimed itself. A name claimed with curl stays with whoever holds that key. Changing the name in the app forgets the old key.
+
+Commands from Streamer.bot don't pass through the app's chat handling, so they aren't forwarded. Use the Streamer.bot script below for those. A fast chat drops lines rather than letting them pile up (40 waiting at most).
 
 ### Streamer.bot (C#)
 
@@ -133,6 +152,19 @@ Not yet tested against a live Streamer.bot. Argument names differ by platform, a
 - Every request has its own slot in the in-world URL pool (key `live:<name>:<request id>`). When a world's player loads `/vrc/p/<slot>`, the request becomes `playing` and the one before it `completed`. Everyone in an instance loads the same link, so repeats change nothing.
 - `chat` holds the last 25 lines. `s: 1` marks answers from the world link. Text has no `<` or `>` (turned into brackets) and no control characters.
 - Requester names and titles are public in the world anyway. Nothing else about viewers is sent.
+
+## Community wall
+
+`GET /vrc/community/{name}`, public, no cache:
+
+```json
+{ "v": 1, "ok": true, "members": 1234, "online": 210, "updated": "2026-12-18 14:05 UTC",
+  "message": "", "announcement": "…", "events": [ { "when": "…", "name": "…" } ] }
+```
+
+- Counts come from Discord's public invite data (no bot, no token). The server asks Discord at most every 5 minutes, however many worlds are open.
+- `members`, `online` and `updated` are left out when no invite is set, the invite is invalid or expired, or Discord hasn't answered for 6 hours. `message` then says why, and the world shows that instead of numbers. Nothing is estimated.
+- Mello Zone uses this address by itself when Settings has a Stream Link and no Community URL.
 
 ## In the world (Mello Zone)
 

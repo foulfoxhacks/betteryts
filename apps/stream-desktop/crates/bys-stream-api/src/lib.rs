@@ -50,6 +50,11 @@ pub fn valid_code(code: &str) -> bool {
     code.len() == 8 && code.bytes().all(|b| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789".contains(&b))
 }
 
+/// A world link name: 3-32 lowercase letters, digits or dashes, not starting with a dash.
+pub fn valid_world(name: &str) -> bool {
+    (3..=32).contains(&name.len()) && !name.starts_with('-') && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ApiError {
     /// The server answered with `{ok:false, code, message}`.
@@ -240,6 +245,27 @@ fn song() -> String {
     "song".into()
 }
 
+/// The answer to linking a world. `key` is only there when the name was just claimed.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WorldLinked {
+    #[serde(default)]
+    pub key: Option<Credential>,
+}
+
+/// One chat line for a world's chat wall. `commands: false` = already handled by the sender.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldChat {
+    pub id: String,
+    pub platform: String,
+    pub user: String,
+    pub user_id: String,
+    pub text: String,
+    #[serde(rename = "mod")]
+    pub moderator: bool,
+    pub commands: bool,
+}
+
 /// A request typed in chat, for [`Client::submit_event`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatRequest {
@@ -416,6 +442,31 @@ impl<T: Transport> Client<T> {
         )
     }
 
+    /// Point a VRChat world at this session. Without `key` the name is claimed, and the answer holds
+    /// its key once. Twitch commands are switched off there because this app handles them.
+    pub fn link_world(&self, world: &str, code: &str, owner: &Credential, key: Option<&Credential>) -> Result<WorldLinked, ApiError> {
+        Self::session(code)?;
+        let mut body = json!({ "session": code, "twitchCommands": false });
+        if let Some(k) = key {
+            body = with(body, "key", json!(k.expose()));
+        }
+        self.call(Method::Post, &Self::world(world)?, Some(owner), Some(body))
+    }
+
+    /// One chat line for the world's chat wall.
+    pub fn world_chat(&self, world: &str, key: &Credential, line: &WorldChat) -> Result<Value, ApiError> {
+        let body = serde_json::to_value(line).map_err(|e| ApiError::Invalid(e.to_string()))?;
+        self.call(Method::Post, &format!("{}/chat", Self::world(world)?), Some(key), Some(body))
+    }
+
+    fn world(name: &str) -> Result<String, ApiError> {
+        if valid_world(name) {
+            Ok(format!("/venues/{name}"))
+        } else {
+            Err(ApiError::Invalid("world names are 3-32 lowercase letters, digits or dashes".into()))
+        }
+    }
+
     /// Submit a request from a chat source (intake or owner credential). `event_id` must be stable
     /// per chat message (e.g. Twitch's message ID) so a redelivered message is never queued twice.
     pub fn submit_event(&self, code: &str, cred: &Credential, req: &ChatRequest) -> Result<Entry, ApiError> {
@@ -548,6 +599,36 @@ mod tests {
         assert!(matches!(c.public_view("ABCD234O"), Err(ApiError::Invalid(_))));
         assert!(c.create_session(5, None).is_err());
         assert!(f.sent.borrow().is_empty(), "nothing was sent");
+    }
+
+    #[test]
+    fn world_link_claims_once_then_sends_the_key() {
+        let f = Fake::default();
+        f.replies
+            .borrow_mut()
+            .push((201, format!(r#"{{"ok":true,"name":"mellozone","key":"{}"}}"#, tok('c'))));
+        f.replies.borrow_mut().push((200, r#"{"ok":true,"name":"mellozone"}"#.into()));
+        f.replies.borrow_mut().push((200, r#"{"ok":true,"reply":null}"#.into()));
+        let c = Client::new(DEFAULT_ORIGIN, &f).unwrap();
+        let owner = Credential::new(&tok('a')).unwrap();
+        assert!(c.link_world("Bad Name", "ABCD2345", &owner, None).is_err());
+        let key = c.link_world("mellozone", "ABCD2345", &owner, None).unwrap().key.unwrap();
+        assert!(c.link_world("mellozone", "ABCD2345", &owner, Some(&key)).unwrap().key.is_none());
+        let line = WorldChat {
+            platform: "tiktok".into(),
+            user: "Fan".into(),
+            text: "hi".into(),
+            ..Default::default()
+        };
+        c.world_chat("mellozone", &key, &line).unwrap();
+        let sent = f.sent.borrow();
+        assert_eq!(sent.len(), 3, "a bad name is never sent");
+        assert!(!sent[0].3.as_deref().unwrap().contains("\"key\""));
+        assert!(sent[1].3.as_deref().unwrap().contains(&tok('c')));
+        assert_eq!(sent[2].1, "https://yts.foulfoxhacks.dev/api/stream/v1/venues/mellozone/chat");
+        assert_eq!(sent[2].2.as_deref(), Some(tok('c').as_str()));
+        assert!(sent[2].3.as_deref().unwrap().contains("\"commands\":false"));
+        assert!(!format!("{:?}", WorldLinked { key: Some(key) }).contains(&tok('c')));
     }
 
     #[test]
