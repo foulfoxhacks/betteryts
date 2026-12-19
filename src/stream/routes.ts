@@ -14,6 +14,15 @@
 //   POST /api/stream/v1/sessions/{code}/destination/claim         {ready} → next queued request (destination)
 //   POST /api/stream/v1/sessions/{code}/destination/report        {id, state, code, message} (destination)
 //   GET  /api/stream/v1/sessions/{code}/overlay                   read-only overlay state (X-Overlay-Token header)
+//
+// VRChat world links (src/stream/venue.ts). The venue key goes in the X-Venue-Key header:
+//   POST /api/stream/v1/venues/{name}                             claim (first time: returns the key once) and settings:
+//                                                                 {session, twitch, twitchCommands}; linking a session
+//                                                                 also needs that session's owner token (Bearer)
+//   GET  /api/stream/v1/venues/{name}                             settings and connection state
+//   POST /api/stream/v1/venues/{name}/chat                        one chat line {platform, user, userId, text, id, mod, color}
+//   GET  /api/stream/v1/venues/{name}/socket                      WebSocket for bots: {"type":"auth","key":…} first
+//   GET  /vrc/live/{name}                                         what the world shows and plays (src/index.ts)
 
 import { env } from "cloudflare:workers";
 
@@ -21,6 +30,7 @@ import { InputError, parseSongRequestEvent, type SongRequestEvent } from "./cont
 import { normalizePolicy } from "./policy.ts";
 import { resolveMedia } from "./resolve.ts";
 import { type Fail, randomToken, SCOPES, type Scope, sha256, type StreamSession } from "./session.ts";
+import { type ChatLine, type StreamVenue, VENUE_RE } from "./venue.ts";
 import type { ClientOptions } from "../lib/types.ts";
 import { clientNet } from "../vrc/links-core.ts";
 
@@ -40,6 +50,10 @@ const fail = (code: string, message: string, status = 400) => reply({ ok: false,
 type Namespace = { getByName(name: string): StreamSession };
 function sessions(): Namespace | null {
 	return ((env as unknown as { STREAM?: Namespace }).STREAM ?? null) as Namespace | null;
+}
+type VenueNamespace = { getByName(name: string): StreamVenue };
+export function venues(): VenueNamespace | null {
+	return ((env as unknown as { VENUES?: VenueNamespace }).VENUES ?? null) as VenueNamespace | null;
 }
 
 async function readJson(req: Request): Promise<Record<string, unknown>> {
@@ -99,6 +113,50 @@ async function submitAndResolve(stub: StreamSession, event: SongRequestEvent, op
 	return stub.settle(first.id, resolution);
 }
 
+async function venueRoute(req: Request, name: string, rest: string, ns: Namespace, bearer: string, origin: string | null): Promise<Response> {
+	const vns = venues();
+	if (!vns) return fail("unavailable", "World links aren't enabled on this server.", 503);
+	if (!VENUE_RE.test(name)) return fail("invalid_input", "World names are 3-32 lowercase letters, digits or dashes.");
+	const venue = vns.getByName(name);
+	const key = req.headers.get("X-Venue-Key") ?? "";
+	const keyHash = /^[a-f0-9]{64}$/.test(key) ? await sha256(key) : "";
+	if (rest === "socket") {
+		if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail("invalid_input", "Open this as a WebSocket.", 426);
+		return venue.fetch(req);
+	}
+	if (rest === "chat") {
+		if (req.method !== "POST") return fail("method_not_allowed", "Use POST.", 405);
+		if (!(await venue.authorized(keyHash))) return fail("unauthorized", "Send the venue key in X-Venue-Key.", 401);
+		const body = await readJson(req);
+		return reply(await venue.chat(body as unknown as ChatLine));
+	}
+	if (req.method === "GET") {
+		if (!(await venue.authorized(keyHash))) return fail("unauthorized", "Send the venue key in X-Venue-Key.", 401);
+		return reply(await venue.status());
+	}
+	if (req.method !== "POST") return fail("method_not_allowed", "Use GET or POST.", 405);
+	if (origin) return fail("forbidden", "Set up world links from an API client or BetterYTS Stream Desktop.", 403);
+	const body = await readJson(req);
+	const unknown = Object.keys(body).filter((k) => !["session", "twitch", "twitchCommands"].includes(k));
+	if (unknown.length) return fail("invalid_input", "Supported fields: session, twitch, twitchCommands.");
+	if (body.twitch !== undefined && body.twitch !== null && (typeof body.twitch !== "string" || !/^[a-z0-9_]{3,25}$/i.test(body.twitch))) return fail("invalid_input", "twitch is a Twitch channel name, or null.");
+	if (body.twitchCommands !== undefined && typeof body.twitchCommands !== "boolean") return fail("invalid_input", "twitchCommands must be true or false.");
+	if (body.session !== undefined && body.session !== null && (typeof body.session !== "string" || !CODE_RE.test(body.session))) return fail("invalid_input", "session is an 8-character session code, or null.");
+	const claimed = await venue.claim(name, keyHash);
+	if (isFail(claimed)) return reply(claimed);
+	if (typeof body.session === "string") {
+		// Only the session's owner may send its queue to a world.
+		const stub = ns.getByName(body.session);
+		const caller = await stub.authorize(bearer ? await sha256(bearer) : "", "session.manage");
+		if (isFail(caller)) return reply(caller);
+		// rpc-compat: StreamVenue only exists from this deploy on, so nothing calls this before the session code is live; a call during the switch-over fails into "link unavailable".
+		const linked = await stub.linkVenue(caller, name);
+		if (isFail(linked)) return reply(linked);
+	}
+	const status = await venue.configure(body as { session?: string | null; twitch?: string | null; twitchCommands?: boolean });
+	return reply({ ...status, ...(claimed.created ? { key: claimed.key, status: 201 } : {}) });
+}
+
 export async function streamRoutes(req: Request, url: URL, path: string, opts: ClientOptions): Promise<Response | null> {
 	if (!path.startsWith("/api/stream/")) return null;
 	const ns = sessions();
@@ -132,6 +190,9 @@ export async function streamRoutes(req: Request, url: URL, path: string, opts: C
 			}
 			return fail("busy", "Couldn't create a code. Try again shortly.", 503);
 		}
+
+		const v = /^\/api\/stream\/v1\/venues\/([^/]+)(?:\/(chat|socket))?$/.exec(path);
+		if (v) return await venueRoute(req, v[1], v[2] ?? "", ns, bearer, origin);
 
 		const m = /^\/api\/stream\/v1\/sessions\/([A-Z0-9]{8})(?:\/(.+))?$/.exec(path);
 		if (!m || !CODE_RE.test(m[1])) return fail("not_found", "Unknown Stream endpoint. See /stream#api", 404);

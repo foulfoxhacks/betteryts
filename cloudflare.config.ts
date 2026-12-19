@@ -27,6 +27,8 @@ export default defineConfig({
 			Room: exports.durableObject({ storage: "sqlite" }),
 			// BetterYTS Stream: one object per session code holds its request queue (src/stream/session.ts).
 			StreamSession: exports.durableObject({ storage: "sqlite" }),
+			// VRChat world links for Stream: chat feed, Twitch reader, bot sockets (src/stream/venue.ts).
+			StreamVenue: exports.durableObject({ storage: "sqlite" }),
 			// Encrypted library sync: one object per vault, ciphertext only (src/sync/vault.ts).
 			SyncVault: exports.durableObject({ storage: "sqlite" }),
 			// BetterYTS Music update info: one object that watches GitHub for releases (src/lib/app-release.ts).
@@ -38,6 +40,7 @@ export default defineConfig({
 			VRC_LINKS: bindings.durableObject({ worker: "betteryts", exportName: "VrcLinks" }),
 			ROOMS: bindings.durableObject({ worker: "betteryts", exportName: "Room" }),
 			STREAM: bindings.durableObject({ worker: "betteryts", exportName: "StreamSession" }),
+			VENUES: bindings.durableObject({ worker: "betteryts", exportName: "StreamVenue" }),
 			SYNC: bindings.durableObject({ worker: "betteryts", exportName: "SyncVault" }),
 			RELEASE: bindings.durableObject({ worker: "betteryts", exportName: "AppRelease" }),
 			// Composites in-world thumbnail sheets without spending Worker CPU.

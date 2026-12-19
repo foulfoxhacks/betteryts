@@ -9,6 +9,8 @@ import { clock, publicHttps, searchOpen } from "./open.ts";
 import { POOL_SIZE, PROTOCOL_VERSION, REPORT_SOURCES, type ReportSource, type SlotEntry } from "./protocol.ts";
 import { linkSlot } from "./linking.ts";
 import { renderSheet, SHEET, sheetLayout } from "./sheet.ts";
+import { venues } from "../stream/routes.ts";
+import { VENUE_RE } from "../stream/venue.ts";
 
 const PER_PAGE = SHEET.cols * SHEET.rows;
 
@@ -236,6 +238,27 @@ export async function vrcSearch(url: URL, env: Env, ctx: ExecutionContext, opts:
 	}
 }
 
+/** "live:<venue>:<request id>" → that venue's request started playing. */
+export async function liveStarted(key: string): Promise<void> {
+	const m = /^live:([a-z0-9-]{3,32}):([0-9a-f-]{36})$/.exec(key);
+	const ns = venues();
+	if (!m || !ns) return;
+	await ns.getByName(m[1]).started(m[2]);
+}
+
+/** /vrc/live/{name}: what a world shows and plays. Public and read-only: names and titles only. */
+export async function vrcLive(name: string): Promise<Response> {
+	const ns = venues();
+	const headers = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex", "Access-Control-Allow-Origin": "*" };
+	if (!ns || !VENUE_RE.test(name)) return new Response(JSON.stringify({ v: 1, ok: false, message: "Unknown world link." }), { status: 404, headers });
+	try {
+		return new Response(JSON.stringify(await ns.getByName(name).feed()), { headers });
+	} catch (err) {
+		console.error(JSON.stringify({ event: "venue_feed_failed", error: err instanceof Error ? err.name : "unknown" }));
+		return new Response(JSON.stringify({ v: 1, ok: false, message: "The stream link is unavailable right now." }), { status: 503, headers });
+	}
+}
+
 export async function vrcSlot(slotText: string, env: Env, ctx: ExecutionContext, origin: string, clientVersion: string, ip = "unknown"): Promise<Response> {
 	const slot = Number(slotText);
 	if (!Number.isInteger(slot) || slot < 0 || slot >= POOL_SIZE) return text("BetterYTS: no such slot\n", 404);
@@ -247,6 +270,8 @@ export async function vrcSlot(slotText: string, env: Env, ctx: ExecutionContext,
 	switch (entry.kind) {
 		case "video":
 			if (!/^[A-Za-z0-9_-]{11}$/.test(entry.payload)) return text("BetterYTS: invalid video slot. Search again.\n", 404);
+			// A stream request played in a world (src/stream/venue.ts): tell its world link, off the response path.
+			if (entry.key.startsWith("live:")) ctx.waitUntil(liveStarted(entry.key).catch(() => {}));
 			// No caching: slots are reused (least recently used first), so a cached redirect could play the wrong video.
 			return redirect(`https://www.youtube.com/watch?v=${entry.payload}`, 0);
 		case "media": {

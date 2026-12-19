@@ -49,6 +49,8 @@ interface Meta {
 	policy: RequestPolicy;
 	destinationSeen: number;
 	destinationReady: boolean;
+	/** The VRChat world link (src/stream/venue.ts) this session plays in, if any. */
+	venue?: string;
 }
 
 type Row = {
@@ -572,6 +574,108 @@ export class StreamSession extends DurableObject<Env> {
 		this.audit(row.id, caller, `destination.${to}`, code);
 		this.bump();
 		return { ok: true, request: this.receipt(row) };
+	}
+
+	// ---- VRChat world link (src/stream/venue.ts): server-to-server only, never reachable over HTTP -------
+
+	/** The owner points a world link at this session; the world then plays its queue. */
+	linkVenue(caller: Caller, name: string) {
+		const m = this.meta();
+		if (!this.live(m)) return fail("session_expired", "This session has ended.", 410);
+		if (caller.scope !== "owner") return fail("forbidden", "Only the session owner can link a world.", 403);
+		m.venue = name;
+		m.revision++;
+		this.saveMeta(m);
+		this.audit(null, caller, "venue.link", name);
+		return { ok: true as const, code: m.code, expiresAt: m.expiresAt };
+	}
+
+	private venueMeta(name: string): Meta | Fail {
+		const m = this.meta();
+		if (!m || m.venue !== name) return fail("not_linked", "This session isn't linked to that world.", 404);
+		return m;
+	}
+
+	/** What the world shows and plays: the request playing now and the next ones, with their IDs. */
+	venueFeed(name: string) {
+		const m = this.venueMeta(name);
+		if ("ok" in m) return m;
+		this.prune();
+		// The world polls: that counts as the destination being online.
+		m.destinationSeen = Date.now();
+		m.destinationReady = true;
+		this.saveMeta(m);
+		const sql = this.ctx.storage.sql;
+		const pick = (r: Row) => {
+			const media = r.media ? (JSON.parse(r.media) as MediaItem) : null;
+			return media ? { id: r.id, media, requester: r.actor_name, platform: r.platform, kind: r.kind } : null;
+		};
+		const current = sql.exec<Row>("SELECT * FROM requests WHERE state IN ('playing','dispatching') AND kind != 'shoutout' ORDER BY updated DESC LIMIT 1").toArray()[0];
+		const shout = sql.exec<Row>("SELECT * FROM requests WHERE state='queued' AND kind = 'shoutout' ORDER BY position LIMIT 1").toArray()[0];
+		return {
+			ok: true as const,
+			live: this.live(m),
+			accepting: this.live(m) && m.intake,
+			command: `!${m.policy.commands.request}`,
+			revision: m.revision,
+			current: current ? pick(current) : null,
+			upcoming: sql.exec<Row>("SELECT * FROM requests WHERE state='queued' AND kind != 'shoutout' ORDER BY position LIMIT 12").toArray().map(pick).filter((x) => x !== null),
+			shoutout: shout ? { text: shout.input, requester: shout.actor_name } : null,
+			policy: m.policy,
+		};
+	}
+
+	/**
+	 * The world started playing this request (somebody's player loaded its link). Whatever was playing
+	 * before is finished. Repeats are harmless: everyone in the instance loads the same link.
+	 */
+	venueStarted(name: string, id: string) {
+		const m = this.venueMeta(name);
+		if ("ok" in m) return m;
+		const row = this.row(id);
+		if (!row) return fail("not_found", "Unknown request.", 404);
+		if (row.state === "playing") return { ok: true as const, changed: false };
+		if (row.state !== "queued" && row.state !== "dispatching") return fail("invalid_state", `That request is ${row.state}.`, 409);
+		for (const r of this.ctx.storage.sql.exec<Row>("SELECT * FROM requests WHERE state IN ('playing','dispatching') AND id != ?", id).toArray()) {
+			this.move(r, "completed", { code: "completed", message: "Played in the world." });
+		}
+		if (row.state === "queued") this.move(row, "dispatching");
+		this.move(row, "playing", { code: "playing", message: "Playing in the world." });
+		this.audit(row.id, `venue:${name}`, "destination.playing", "world");
+		this.bump();
+		return { ok: true as const, changed: true };
+	}
+
+	/** A chat request through the world link: the same intake as /events, for a linked session only. */
+	async venueIntake(name: string, event: SongRequestEvent) {
+		const m = this.venueMeta(name);
+		if ("ok" in m) return m;
+		return this.intake(event);
+	}
+
+	/** Chat `!skip` from a moderator: the song playing in the world is skipped. */
+	venueSkip(name: string, by: string) {
+		const m = this.venueMeta(name);
+		if ("ok" in m) return m;
+		const row = this.ctx.storage.sql.exec<Row>("SELECT * FROM requests WHERE state IN ('playing','dispatching') ORDER BY updated DESC LIMIT 1").toArray()[0];
+		if (!row) return fail("nothing_playing", "No request is playing.", 409);
+		this.move(row, "skipped", { code: "skipped", message: `Skipped by ${by}.` });
+		this.audit(row.id, `venue:${name}`, "skip", by);
+		this.bump();
+		return { ok: true as const, title: row.media ? (JSON.parse(row.media) as MediaItem).title : "" };
+	}
+
+	/** Chat `!wrong`: a viewer takes back their own newest waiting request. */
+	venueWithdraw(name: string, platform: Platform, platformUserId: string) {
+		const m = this.venueMeta(name);
+		if ("ok" in m) return m;
+		const key = `${platform}:${platformUserId.toLowerCase()}`;
+		const row = this.ctx.storage.sql.exec<Row>("SELECT * FROM requests WHERE actor_key=? AND state IN ('pending_approval','queued') ORDER BY created DESC LIMIT 1", key).toArray()[0];
+		if (!row) return fail("not_found", "You have no waiting request.", 404);
+		this.move(row, "cancelled", { code: "cancelled", message: "Taken back by the viewer." });
+		this.audit(row.id, `venue:${name}`, "withdraw", key);
+		this.bump();
+		return { ok: true as const, title: row.media ? (JSON.parse(row.media) as MediaItem).title : row.input };
 	}
 
 	// ---- overlays: public, read-only, no moderation detail -----------------------------------------

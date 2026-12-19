@@ -110,6 +110,13 @@ export function openapi(origin: string, version: string) {
 				{ 200: json("{ ok, key, savedAt, expiresAt, library } or { ok, deleted }") },
 				"VRChat",
 			),
+			"/vrc/live/{name}": op(
+				"A world's BetterYTS Stream link: recent chat, the request playing and the next ones, each with a pool slot to play",
+				[{ name: "name", in: "path", required: true, description: "World link name (3-32 lowercase letters, digits or dashes)", schema: { type: "string" } }],
+				{ 200: json("{ v, ok, linked, live, accepting, message, now, next[], shout, chat[] }"), 404: { description: "Unknown world link" } },
+				"VRChat",
+				"Public and read-only. Loading a request's slot (/vrc/p/{slot}) tells the stream that request started.",
+			),
 			"/vrc/search": op("In-world search for VRChat worlds", [q("q", "Search query", { type: "string" }, true)], { 200: { description: "See docs/vrchat-protocol.md" } }, "VRChat"),
 		},
 		components: {
