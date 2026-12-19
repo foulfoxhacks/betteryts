@@ -70,6 +70,7 @@ Self-hosting? Google sign-in needs `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, 
 | `GET /api/transcript/{id}?lang=` | A video's captions as timed lines |
 | `GET /api/spotify?url=…`, `/api/match?track=&artist=&duration=` | Read a public Spotify playlist/album; match a song to its YouTube video |
 | `GET /vrc/live/{name}`, `/api/stream/v1/venues/{name}` (+ `/chat`, `/socket`) | BetterYTS Stream in a VRChat world: chat wall, `!play` requests from Twitch or bots, Spotify track links matched to YouTube ([guide](docs/stream/vrchat-world.md)) |
+| `GET /vrc/community/{name}` | A world's community wall: Discord member counts (public invite data, left out when unavailable), announcement and events ([guide](docs/stream/vrchat-world.md#community-wall)) |
 | `GET /vrc/link/start/{service}`, `/vrc/l/{a}`, `/vrc/k/{b}`, `/vrc/forget` | In-world account linking v2 ([protocol](docs/vrchat-protocol.md#linking)) |
 | `GET /api/inworld/check`, `POST /api/inworld/complete`, `POST /api/inworld/library` | The site side of linking: check a code, send playlists, view/delete a saved world library |
 | `GET /auth/google/*`, `/auth/spotify/*`, `/api/auth/config` | Sign-in brokers (PKCE; tokens are never stored) and which ones are set up |

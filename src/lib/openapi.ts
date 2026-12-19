@@ -117,6 +117,13 @@ export function openapi(origin: string, version: string) {
 				"VRChat",
 				"Public and read-only. Loading a request's slot (/vrc/p/{slot}) tells the stream that request started.",
 			),
+			"/vrc/community/{name}": op(
+				"A world's community wall: Discord member counts, the announcement and upcoming events",
+				[{ name: "name", in: "path", required: true, description: "World link name (3-32 lowercase letters, digits or dashes)", schema: { type: "string" } }],
+				{ 200: json("{ v, ok, members, online, updated, message, announcement, events[] }"), 404: { description: "Unknown world link" } },
+				"VRChat",
+				"Public and read-only. members and online are left out when Discord gave no recent answer.",
+			),
 			"/vrc/search": op("In-world search for VRChat worlds", [q("q", "Search query", { type: "string" }, true)], { 200: { description: "See docs/vrchat-protocol.md" } }, "VRChat"),
 		},
 		components: {

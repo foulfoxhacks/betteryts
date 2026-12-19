@@ -148,6 +148,15 @@ impl Default for TikFinitySettings {
     }
 }
 
+/// A VRChat world that shows this stream's chat (its key is in the keychain).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WorldSettings {
+    pub enabled: bool,
+    /// World link name, for example "mellozone".
+    pub name: String,
+}
+
 /// Twitch connection (tokens are in the keychain, not here).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -228,6 +237,7 @@ pub struct Settings {
     pub twitch: TwitchSettings,
     pub youtube: YouTubeSettings,
     pub tikfinity: TikFinitySettings,
+    pub world: WorldSettings,
     pub obs: ObsSettings,
     pub streamerbot: StreamerBotSettings,
     /// Local API for scripts and tools on this computer (loopback, bearer token; off by default).
@@ -259,6 +269,7 @@ impl Default for Settings {
             twitch: TwitchSettings::default(),
             youtube: YouTubeSettings::default(),
             tikfinity: TikFinitySettings::default(),
+            world: WorldSettings::default(),
             obs: ObsSettings::default(),
             streamerbot: StreamerBotSettings::default(),
             local_api: false,
@@ -337,6 +348,8 @@ pub enum Secret {
     /// The streamer's Google OAuth client secret and YouTube refresh token.
     YouTubeClientSecret,
     YouTubeRefresh,
+    /// Key of the linked VRChat world.
+    WorldKey,
 }
 
 impl Secret {
@@ -352,6 +365,7 @@ impl Secret {
             Secret::ObsPassword => "obs-websocket",
             Secret::YouTubeClientSecret => "youtube-client-secret",
             Secret::YouTubeRefresh => "youtube-refresh",
+            Secret::WorldKey => "world-link",
         }
     }
 }

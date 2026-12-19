@@ -24,6 +24,7 @@ mod twitch;
 mod update;
 mod vrchat;
 mod vrchat_in;
+mod world;
 mod youtube;
 
 use bys_store::{Profile, Secret, Secrets, Settings};
@@ -41,6 +42,7 @@ struct AppState {
     presence: Arc<Mutex<bys_discord::PresenceInput>>,
     twitch: Arc<twitch::Shared>,
     tikfinity: Arc<Mutex<tikfinity::TikFinityStatus>>,
+    world: Arc<Mutex<world::WorldStatus>>,
     streamerbot: Arc<Mutex<streamerbot::SbStatus>>,
     api_token: Arc<Mutex<String>>,
     youtube: Arc<youtube::Shared>,
@@ -329,6 +331,17 @@ fn youtube_disconnect(state: tauri::State<'_, AppState>) -> Res<()> {
 #[tauri::command]
 fn tikfinity_status(state: tauri::State<'_, AppState>) -> Res<tikfinity::TikFinityStatus> {
     state.tikfinity.lock().map(|s| s.clone()).map_err(|_| "TikFinity status unavailable".to_owned())
+}
+
+#[tauri::command]
+fn world_status(state: tauri::State<'_, AppState>) -> Res<world::WorldStatus> {
+    state.world.lock().map(|s| s.clone()).map_err(|_| "World link status unavailable".to_owned())
+}
+
+/// Show this stream's chat in a VRChat world (the world is linked to each new session by itself).
+#[tauri::command]
+fn set_world(state: tauri::State<'_, AppState>, enabled: bool, name: String) -> Res<Settings> {
+    world::configure(&state.settings, &state.path, state.secrets.as_ref(), enabled, &name)
 }
 
 /// Turn the TikFinity source on or off (TikFinity must be running on this computer).
@@ -703,6 +716,8 @@ fn main() {
                 status: tikfinity_status.clone(),
                 presence: presence.clone(),
             }));
+            let world_status = Arc::new(Mutex::new(world::WorldStatus::default()));
+            world::spawn(settings.clone(), secrets.clone(), world_status.clone());
             // Tray: emergency stop is always one click away, even with the window hidden.
             let stop = tauri::menu::MenuItem::with_id(app, "estop", "Emergency stop", true, None::<&str>)?;
             let show = tauri::menu::MenuItem::with_id(app, "show", "Show BetterYTS Stream", true, None::<&str>)?;
@@ -730,6 +745,7 @@ fn main() {
                 presence,
                 twitch,
                 tikfinity: tikfinity_status,
+                world: world_status,
                 streamerbot: sb_status,
                 api_token,
                 youtube,
@@ -757,6 +773,8 @@ fn main() {
             twitch_disconnect,
             tikfinity_status,
             set_tikfinity,
+            world_status,
+            set_world,
             set_twitch_replies,
             overlay_url,
             streamerbot_status,

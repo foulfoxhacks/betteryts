@@ -51,6 +51,8 @@ function showProfile() {
 	$("avatar").textContent = initials(p.displayName);
 	$("t-discord").checked = !!settings.discord?.enabled;
 	$("t-tiktok").checked = !!settings.tikfinity?.enabled;
+	$("t-world").checked = !!settings.world?.enabled;
+	if (document.activeElement !== $("world-name")) $("world-name").value = settings.world?.name || "";
 	$("t-sb").checked = !!settings.streamerbot?.enabled;
 	$("t-obs").checked = !!settings.obs?.enabled;
 	$("t-api").checked = !!settings.localApi;
@@ -434,6 +436,30 @@ $("t-tiktok").addEventListener("change", (e) =>
 	}),
 );
 
+// ---- VRChat world link ----
+async function refreshWorld() {
+	try {
+		const w = await invoke("world_status");
+		const labels = { off: "off", linking: "linking", linked: "linked", error: "not linked" };
+		$("world-state").textContent = `VRChat world: ${labels[w.state] || "off"}${w.sent ? ` · ${w.sent} chat lines sent` : ""}`;
+		if (w.state === "error" && w.error) $("world-info").textContent = w.error;
+		else if (w.state === "linked") $("world-info").textContent = "Chat shows on the world's chat wall.";
+	} catch {
+		/* keep the last status */
+	}
+}
+$("t-world").addEventListener("change", (e) =>
+	run(async () => {
+		try {
+			settings = await invoke("set_world", { enabled: e.target.checked, name: $("world-name").value });
+		} catch (err) {
+			e.target.checked = false;
+			throw err;
+		}
+		await refreshWorld();
+	}),
+);
+
 // ---- actions ----
 async function refresh() {
 	try {
@@ -480,6 +506,7 @@ function startPolling() {
 	refreshVr();
 	refreshYouTube();
 	refreshTikTok();
+	refreshWorld();
 	refreshSb();
 	pollTimer = setInterval(() => {
 		if (document.visibilityState !== "visible") return;
@@ -489,6 +516,7 @@ function startPolling() {
 	refreshVr();
 	refreshYouTube();
 		refreshTikTok();
+		refreshWorld();
 		refreshSb();
 	}, 3000);
 }

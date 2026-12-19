@@ -103,6 +103,12 @@ class TestVenue extends StreamVenue {
 		const id = (input.replace(/[^a-z]/gi, "") + "xxxxxxxxxxx").slice(0, 11);
 		return { status: "resolved", media: media(id, `Title of ${input}`) };
 	}
+	counts: { members: number; online: number } | null = { members: 1200, online: 87 };
+	asked = 0;
+	protected override async discordCounts() {
+		this.asked++;
+		return this.counts;
+	}
 	protected override async twitchSocket(): Promise<WebSocket | null> {
 		return {
 			send: (s: string) => void this.sent.push(s),
@@ -310,4 +316,56 @@ test("routes: world link setup, owner check, chat, and the public feed", async (
 	assert.equal(body.next[0].title, "Title of routed song");
 	assert.equal((await vrcLive("NOPE")).status, 404);
 	assert.equal(JSON.stringify(body).includes(key), false, "the key is never in the feed");
+});
+
+test("community wall: real counts only, cached, and left out when they are old", async () => {
+	const clock = fakeClock();
+	try {
+		const { v } = await setup();
+		const tv = v as TestVenue;
+		type Wall = { members?: number; online?: number; message: string; announcement: string; events: { when: string; name: string }[] };
+		const wall = async () => (await v.community()) as unknown as Wall;
+		assert.equal((await wall()).members, undefined);
+		assert.equal(tv.asked, 0, "no invite, nothing asked");
+		await v.configure({ discord: "melloInvite", announcement: "Hi <b>all", events: [{ when: "Fri 20:00", name: "Listening party" }] });
+		const a = await wall();
+		assert.deepEqual([a.members, a.online, a.announcement, a.events[0].name], [1200, 87, "Hi (b)all", "Listening party"]);
+		await wall();
+		assert.equal(tv.asked, 1, "cached");
+		// The invite expires: the last numbers stay for a while, then go.
+		tv.counts = null;
+		clock.advance(6 * 60_000);
+		assert.equal((await wall()).members, 1200);
+		assert.equal(tv.asked, 2);
+		clock.advance(7 * 60 * 60_000);
+		const old = await wall();
+		assert.equal(old.members, undefined);
+		assert.match(old.message, /unavailable/);
+	} finally {
+		clock.restore();
+	}
+});
+
+test("desktop app: links with the key in the body, and shows chat without acting on it", async () => {
+	const { venues } = await setup();
+	const base = "https://yts.foulfoxhacks.dev";
+	const post = (path: string, bearer: string, body: unknown) => {
+		const req = new Request(base + path, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}` }, body: JSON.stringify(body) });
+		const url = new URL(req.url);
+		return streamRoutes(req, url, url.pathname, { hl: "en", gl: "US", clientVersion: "x" }) as Promise<Response>;
+	};
+	const owner = "a".repeat(64);
+	const path = "/api/stream/v1/venues/fromdesk";
+	const made = (await (await post(path, owner, { session: "ABCDEFGH" })).json()) as { key: string };
+	assert.match(made.key, /^[a-f0-9]{64}$/);
+	assert.equal((await post(path, owner, { session: "ABCDEFGH" })).status, 403, "the session owner's token alone isn't enough");
+	assert.equal((await post(path, owner, { session: "ABCDEFGH", key: made.key })).status, 200);
+	assert.equal((await post(path, owner, { key: made.key, discord: "bad code!" })).status, 400);
+	const said = (await (await post(`${path}/chat`, made.key, { platform: "tiktok", id: "1", user: "Fan", userId: "42", text: "!play a song", commands: false })).json()) as { ok: boolean; reply: string | null };
+	assert.deepEqual([said.ok, said.reply], [true, null]);
+	const v = venues.getByName("fromdesk") as TestVenue;
+	assert.equal(v.lookups.length, 0, "the app already handled it");
+	assert.ok(((await v.feed()) as { chat: { t: string; p: string }[] }).chat.some((c) => c.p === "tiktok" && c.t === "!play a song"));
+	const req = new Request(`${base}/api/stream/v1/venues/fromdesk`, { headers: { Authorization: `Bearer ${owner}` } });
+	assert.equal(((await streamRoutes(req, new URL(req.url), path, { hl: "en", gl: "US", clientVersion: "x" })) as Response).status, 401);
 });

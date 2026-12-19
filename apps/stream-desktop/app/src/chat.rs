@@ -139,6 +139,7 @@ pub fn skip(settings: &Mutex<Settings>, secrets: &dyn Secrets) -> String {
 /// Route one event: a chat command → request; a trigger → `on_trigger(text)`. Returns the line to show.
 pub fn route(settings: &Mutex<Settings>, secrets: &dyn Secrets, ev: &Event) -> Option<String> {
     crate::automation::feed(ev);
+    crate::world::feed(settings, ev);
     if is_skip(ev) {
         return Some(skip(settings, secrets));
     }
