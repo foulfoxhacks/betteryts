@@ -49,6 +49,7 @@ Settings, all optional, in the same POST:
 - `discord`: the code at the end of a Discord invite link (`discord.gg/<code>`), or `null`. The community wall shows that server's member and online counts. Use an invite that doesn't expire.
 - `announcement`: a short text for the community wall (up to 160 characters).
 - `events`: up to 4 `{ "when": "Fri 9pm UTC", "name": "Riddim night" }` entries for the community wall.
+- `discordApp`: your Discord app's public key (64 hex characters), or `null`. Turns on the verified-members list below.
 - `key`: the venue key, for clients that send the session owner token as `Authorization` and can't add `X-Venue-Key`.
 
 `GET /api/stream/v1/venues/{name}` with `X-Venue-Key` (or the key as a bearer token) shows the settings, whether Twitch is connected, how many bots are connected and when a world last read the feed.
@@ -165,6 +166,36 @@ Not yet tested against a live Streamer.bot. Argument names differ by platform, a
 - Counts come from Discord's public invite data (no bot, no token). The server asks Discord at most every 5 minutes, however many worlds are open.
 - `members`, `online` and `updated` are left out when no invite is set, the invite is invalid or expired, or Discord hasn't answered for 6 hours. `message` then says why, and the world shows that instead of numbers. Nothing is estimated.
 - Mello Zone uses this address by itself when Settings has a Stream Link and no Community URL.
+
+## Verified members (Discord whitelist)
+
+A world can keep a room for verified members only (Mello Zone: the lower level under the VIP Lounge). The list lives on the server and is kept with slash commands in your community's own Discord server. No bot needs to stay online, and no bot token is stored anywhere.
+
+Setup, once:
+1. Create an app in the Discord Developer Portal, add a bot to it and invite it to your server with the `applications.commands` scope.
+2. Register the commands, with the token only in your shell for that one run:
+   ```
+   DISCORD_APP_ID=<application id> DISCORD_BOT_TOKEN=<bot token> node scripts/discord-commands.mjs
+   ```
+3. In the app's General Information page, set **Interactions Endpoint URL** to `https://yts.foulfoxhacks.dev/api/stream/v1/venues/<world name>/discord`. Discord checks the URL before saving it.
+4. Send the app's **Public Key** as `discordApp` in the world link settings (POST above).
+
+Commands (replies are only shown to the person who ran them):
+- `/link <VRChat name>`: a member links their VRChat display name. Changing it later removes their verification.
+- `/verify @member`, `/unverify @member`: moderators only (Manage Roles or Administrator). Check age your own way first; the server records only who verified and when, never documents.
+- `/whitelist`: moderators see how many members are verified.
+
+`GET /vrc/whitelist/{name}`, public, no cache:
+
+```json
+{ "v": 1, "ok": true, "salt": "…", "codes": ["9f3a01c2", "…"] }
+```
+
+- Each code is FNV-1a 32-bit of `salt + "|" + name`, with the name trimmed and lowercased. The world computes the same code for each visitor's display name and compares. Names never leave the server.
+- The codes stop casual reading of the list, not someone who already has a name to test.
+- A world can only see display names. Someone who changes theirs in VRChat needs to `/link` again and be verified again.
+- Every request to the interactions URL must be signed by your app (Ed25519, within 5 minutes); anything else gets 401.
+- A world can't check anyone's age itself. Pair the room with VRChat's 18+ group instances for VRChat's own age check.
 
 ## In the world (Mello Zone)
 

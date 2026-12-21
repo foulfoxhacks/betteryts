@@ -497,6 +497,8 @@ function apiIndex(origin: string): Response {
 				"GET /vrc/protv.playlist?q=|list=": "ProTV playlist file from a search or playlist (n=1..500)",
 				"GET /vrc/live/{name}": "A world's stream link: chat lines, the request playing and the next ones, each with a pool slot to play (src/stream/venue.ts)",
 				"GET /vrc/community/{name}": "A world's community wall: Discord member counts, announcement and events",
+				"GET /vrc/whitelist/{name}": "A world's verified list as scrambled name codes (src/stream/whitelist.ts)",
+				"POST /api/stream/v1/venues/{name}/discord": "Discord's interactions URL for the world's own app: /link, /verify, /unverify, /whitelist",
 				"GET /vrc/search?q=": "In-world search for VRChat (see docs/vrchat-protocol.md). src=open searches open videos (PeerTube) instead of YouTube",
 				"GET /vrc/report/{source}/{result}": "Worlds: say whether a video started (source: youtube | open, result: ok | fail). Anonymous counts for /status",
 				"GET /api/status": "Live status of search, in-world links, reported playback and VRChat",
@@ -728,8 +730,8 @@ async function route(req: Request, ctx: ExecutionContext): Promise<Response> {
 	if (path === "/vrc/info") return vrcInfo(url.origin);
 	if (path === "/vrc/search") return vrcSearch(url, env, ctx, clientOptions(url));
 	{
-		const live = /^\/vrc\/(live|community)\/([^/]+)$/.exec(path);
-		if (live) return vrcLive(live[2], live[1] === "live" ? "feed" : "community");
+		const live = /^\/vrc\/(live|community|whitelist)\/([^/]+)$/.exec(path);
+		if (live) return vrcLive(live[2], live[1] === "live" ? "feed" : (live[1] as "community" | "whitelist"));
 	}
 	const report = /^\/vrc\/report\/([a-z]+)\/(ok|fail)$/.exec(path);
 	if (report) return vrcReport(report[1], report[2], env, req.headers.get("CF-Connecting-IP") ?? "unknown");

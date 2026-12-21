@@ -24,12 +24,13 @@ const redirect = (description: string) => ({ description, headers: { Location: {
 const err = { $ref: "#/components/responses/Error" };
 
 /** A JSON POST operation. */
-function post(summary: string, body: Record<string, unknown>, responses: Record<string, unknown>, tag: string, description?: string) {
+function post(summary: string, body: Record<string, unknown>, responses: Record<string, unknown>, tag: string, description?: string, parameters?: Param[]) {
 	return {
 		post: {
 			summary,
 			...(description ? { description } : {}),
 			tags: [tag],
+			...(parameters ? { parameters } : {}),
 			requestBody: { required: true, content: { "application/json": { schema: body } } },
 			responses: { ...responses, "4XX": err, "5XX": err },
 		},
@@ -123,6 +124,21 @@ export function openapi(origin: string, version: string) {
 				{ 200: json("{ v, ok, members, online, updated, message, announcement, events[] }"), 404: { description: "Unknown world link" } },
 				"VRChat",
 				"Public and read-only. members and online are left out when Discord gave no recent answer.",
+			),
+			"/vrc/whitelist/{name}": op(
+				"A world's verified members, as scrambled name codes the world compares against",
+				[{ name: "name", in: "path", required: true, description: "World link name (3-32 lowercase letters, digits or dashes)", schema: { type: "string" } }],
+				{ 200: json("{ v, ok, salt, codes[] }"), 404: { description: "Unknown world link" } },
+				"VRChat",
+				"Public and read-only. Each code is FNV-1a 32-bit of salt + '|' + the lowercased, trimmed VRChat name. Names are never sent.",
+			),
+			"/api/stream/v1/venues/{name}/discord": post(
+				"Discord interactions URL for a world's own Discord app: /link, /verify, /unverify, /whitelist",
+				{ type: "object", required: ["type"], properties: { type: { type: "integer", description: "1 ping, 2 slash command" }, data: { type: "object" }, member: { type: "object" } } },
+				{ 200: json("A Discord interaction response, shown only to the person who ran the command"), 401: { description: "Not signed with the world's Discord app key" }, 404: { description: "The world has no Discord app linked" } },
+				"VRChat",
+				"Called by Discord, not by clients. Every request must carry X-Signature-Ed25519 and X-Signature-Timestamp from the app set as discordApp in the world's settings.",
+				[{ name: "name", in: "path", required: true, description: "World link name", schema: { type: "string" } }],
 			),
 			"/vrc/search": op("In-world search for VRChat worlds", [q("q", "Search query", { type: "string" }, true)], { 200: { description: "See docs/vrchat-protocol.md" } }, "VRChat"),
 		},
