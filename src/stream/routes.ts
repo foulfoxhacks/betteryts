@@ -22,6 +22,7 @@
 //   GET  /api/stream/v1/venues/{name}                             settings and connection state
 //   POST /api/stream/v1/venues/{name}/chat                        one chat line {platform, user, userId, text, id, mod, color}
 //   GET  /api/stream/v1/venues/{name}/socket                      WebSocket for bots: {"type":"auth","key":…} first
+//   POST /api/stream/v1/venues/{name}/discord                     Discord interactions for the world's own app (whitelist.ts)
 //   GET  /vrc/live/{name}                                         what the world shows and plays (src/index.ts)
 
 import { env } from "cloudflare:workers";
@@ -210,7 +211,7 @@ export async function streamRoutes(req: Request, url: URL, path: string, opts: C
 			return fail("busy", "Couldn't create a code. Try again shortly.", 503);
 		}
 
-		const v = /^\/api\/stream\/v1\/venues\/([^/]+)(?:\/(chat|socket))?$/.exec(path);
+		const v = /^\/api\/stream\/v1\/venues\/([^/]+)(?:\/(chat|socket|discord))?$/.exec(path);
 		if (v) return await venueRoute(req, v[1], v[2] ?? "", ns, bearer, origin);
 
 		const m = /^\/api\/stream\/v1\/sessions\/([A-Z0-9]{8})(?:\/(.+))?$/.exec(path);

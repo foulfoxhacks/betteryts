@@ -389,6 +389,16 @@ test("whitelist: Discord-signed slash commands keep a verified list the world re
 	await v.configure({ discordApp: pub });
 	assert.equal((await send({ type: 1 }, false)).status, 401, "unsigned is refused");
 	assert.deepEqual((await send({ type: 1 })).body, { type: 1 }, "Discord's ping");
+	{
+		// through the real route, as Discord calls it
+		const body = JSON.stringify({ type: 1 });
+		const ts = String(Math.floor(Date.now() / 1000));
+		const sig = Buffer.from(await crypto.subtle.sign("Ed25519", pair.privateKey, new TextEncoder().encode(ts + body))).toString("hex");
+		const req = new Request("https://yts.foulfoxhacks.dev/api/stream/v1/venues/mellozone/discord", { method: "POST", headers: { "Content-Type": "application/json", "X-Signature-Ed25519": sig, "X-Signature-Timestamp": ts }, body });
+		const res = (await streamRoutes(req, new URL(req.url), new URL(req.url).pathname, { hl: "en", gl: "US", clientVersion: "x" })) as Response;
+		assert.equal(res.status, 200, "the interactions URL reaches the venue");
+		assert.deepEqual(await res.json(), { type: 1 });
+	}
 	assert.match(said(await send(cmd("link", [{ name: "name", value: "Foxy Fox" }]))), /Linked as Foxy Fox/);
 	assert.match(said(await send(cmd("verify", [{ name: "user", value: "1" }]))), /Only moderators/, "members can't verify themselves");
 	const mod = member("9", String(1 << 28));
