@@ -21,6 +21,7 @@ import { randomToken, sha256, type StreamSession } from "./session.ts";
 import { takeToken, type Bucket } from "../rooms/protocol.ts";
 import type { ClientOptions } from "../lib/types.ts";
 import type { VrcPool } from "../vrc/pool.ts";
+import { answer, DISCORD_KEY_RE, type Members, nameCode, signedByDiscord } from "./whitelist.ts";
 
 export const VENUE_RE = /^[a-z0-9][a-z0-9-]{2,31}$/;
 export const TWITCH_RE = /^[a-z0-9_]{3,25}$/;
@@ -61,6 +62,10 @@ interface Meta {
 	discord?: string | null;
 	announcement?: string;
 	events?: CommunityEvent[];
+	/** The community Discord app's public key: its slash commands keep the verified list (whitelist.ts). */
+	discordApp?: string | null;
+	/** Scrambles the names the world reads; made once. */
+	salt?: string;
 }
 
 export interface CommunityEvent {
@@ -75,6 +80,7 @@ export interface VenueSettings {
 	discord?: string | null;
 	announcement?: string;
 	events?: CommunityEvent[];
+	discordApp?: string | null;
 }
 
 type ChatRow = { seq: number; at: number; platform: string; user: string; text: string; color: string; system: number };
@@ -198,6 +204,7 @@ export class StreamVenue extends DurableObject<Env> {
 		sql.exec("CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)");
 		sql.exec("CREATE TABLE IF NOT EXISTS chat (seq INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, platform TEXT NOT NULL, user TEXT NOT NULL, text TEXT NOT NULL, color TEXT NOT NULL, system INTEGER NOT NULL)");
 		sql.exec("CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY, at INTEGER NOT NULL)");
+		sql.exec("CREATE TABLE IF NOT EXISTS members (discord TEXT PRIMARY KEY, vrc TEXT NOT NULL, verified INTEGER NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL)");
 		sql.exec("CREATE TABLE IF NOT EXISTS counts (invite TEXT PRIMARY KEY, at INTEGER NOT NULL, members INTEGER NOT NULL, online INTEGER NOT NULL)");
 	}
 
@@ -248,6 +255,7 @@ export class StreamVenue extends DurableObject<Env> {
 			this.countsAsked = 0;
 			this.ctx.storage.sql.exec("DELETE FROM counts WHERE invite <> ?", m.discord ?? "");
 		}
+		if (body.discordApp !== undefined) m.discordApp = body.discordApp && DISCORD_KEY_RE.test(body.discordApp.toLowerCase()) ? body.discordApp.toLowerCase() : null;
 		if (body.announcement !== undefined) m.announcement = worldText(body.announcement, 160);
 		if (body.events !== undefined) m.events = body.events.slice(0, 4).map((e) => ({ when: worldText(e.when, 40), name: worldText(e.name, 100) }));
 		this.saveMeta(m);
@@ -267,6 +275,7 @@ export class StreamVenue extends DurableObject<Env> {
 			twitchCommands: m.twitchCommands,
 			twitchConnected: !!this.irc,
 			discord: m.discord ?? null,
+			discordApp: m.discordApp ?? null,
 			announcement: m.announcement ?? "",
 			events: m.events ?? [],
 			worldSeen: m.lastPoll || null,
@@ -471,6 +480,52 @@ export class StreamVenue extends DurableObject<Env> {
 			announcement: m.announcement ?? "",
 			events: m.events ?? [],
 		};
+	}
+
+	/** A Discord slash command, as Discord sent it. Refused unless signed with this world's app key. */
+	async discordInteraction(body: string, signature: string, timestamp: string): Promise<{ status: number; body: unknown }> {
+		const m = this.meta();
+		if (!m?.discordApp) return { status: 404, body: { error: "This world has no Discord app linked." } };
+		if (!(await signedByDiscord(m.discordApp, signature, timestamp, body))) return { status: 401, body: { error: "Bad signature." } };
+		let it: unknown;
+		try {
+			it = JSON.parse(body);
+		} catch {
+			return { status: 400, body: { error: "Bad JSON." } };
+		}
+		return { status: 200, body: answer(it as Parameters<typeof answer>[0], this.members()) };
+	}
+
+	private members(): Members {
+		const sql = this.ctx.storage.sql;
+		return {
+			link: (id, vrc) => {
+				const was = sql.exec<{ vrc: string }>("SELECT vrc FROM members WHERE discord=?", id).toArray()[0];
+				if (was?.vrc === vrc) return "same";
+				sql.exec("INSERT OR REPLACE INTO members VALUES (?,?,0,'',?)", id, vrc, Date.now());
+				return was ? "changed" : "new";
+			},
+			verify: (id, by, on) => {
+				const row = sql.exec<{ vrc: string }>("SELECT vrc FROM members WHERE discord=?", id).toArray()[0];
+				if (!row) return null;
+				sql.exec("UPDATE members SET verified=?, by=?, at=? WHERE discord=?", on ? 1 : 0, by.slice(0, 40), Date.now(), id);
+				return row.vrc;
+			},
+			count: () => sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM members WHERE verified=1").one().n,
+		};
+	}
+
+	/** What /vrc/whitelist/<name> answers: the salt and a code per verified name, never the names. */
+	whitelist() {
+		const m = this.meta();
+		if (!m) return { v: 1, ok: false, message: "Unknown world link." };
+		if (!m.salt) {
+			m.salt = randomToken().slice(0, 16);
+			this.saveMeta(m);
+		}
+		const salt = m.salt;
+		const codes = this.ctx.storage.sql.exec<{ vrc: string }>("SELECT vrc FROM members WHERE verified=1").toArray().map((r) => nameCode(salt, r.vrc));
+		return { v: 1, ok: true, salt, codes };
 	}
 
 	private async refreshCounts(invite: string, now: number): Promise<void> {

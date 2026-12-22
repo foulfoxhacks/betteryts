@@ -14,6 +14,7 @@ import { streamRoutes } from "../src/stream/routes.ts";
 import { type Caller, sha256, StreamSession } from "../src/stream/session.ts";
 import { CHAT_KEEP, parseChatCommand, parseIrc, StreamVenue, twitchLine, worldText } from "../src/stream/venue.ts";
 import { liveStarted, vrcLive } from "../src/vrc/handlers.ts";
+import { nameCode } from "../src/stream/whitelist.ts";
 import { VrcPool } from "../src/vrc/pool.ts";
 
 const OWNER: Caller = { scope: "owner", tokenId: "owner" };
@@ -368,4 +369,38 @@ test("desktop app: links with the key in the body, and shows chat without acting
 	assert.ok(((await v.feed()) as { chat: { t: string; p: string }[] }).chat.some((c) => c.p === "tiktok" && c.t === "!play a song"));
 	const req = new Request(`${base}/api/stream/v1/venues/fromdesk`, { headers: { Authorization: `Bearer ${owner}` } });
 	assert.equal(((await streamRoutes(req, new URL(req.url), path, { hl: "en", gl: "US", clientVersion: "x" })) as Response).status, 401);
+});
+
+test("whitelist: Discord-signed slash commands keep a verified list the world reads as codes only", async () => {
+	const { v } = await setup();
+	const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
+	const pub = Buffer.from(await crypto.subtle.exportKey("raw", pair.publicKey)).toString("hex");
+	const send = async (it: unknown, sign = true) => {
+		const body = JSON.stringify(it);
+		const ts = String(Math.floor(Date.now() / 1000));
+		const sig = sign ? Buffer.from(await crypto.subtle.sign("Ed25519", pair.privateKey, new TextEncoder().encode(ts + body))).toString("hex") : "0".repeat(128);
+		return v.discordInteraction(body, sig, ts);
+	};
+	const said = (r: { body: unknown }) => (r.body as { data: { content: string } }).data.content;
+	const member = (id: string, perms = "0") => ({ permissions: perms, user: { id, username: `u${id}` } });
+	const cmd = (name: string, options: { name: string; value: string }[], who = member("1")) => ({ type: 2, data: { name, options }, member: who });
+
+	assert.equal((await send({ type: 1 })).status, 404, "no app linked yet");
+	await v.configure({ discordApp: pub });
+	assert.equal((await send({ type: 1 }, false)).status, 401, "unsigned is refused");
+	assert.deepEqual((await send({ type: 1 })).body, { type: 1 }, "Discord's ping");
+	assert.match(said(await send(cmd("link", [{ name: "name", value: "Foxy Fox" }]))), /Linked as Foxy Fox/);
+	assert.match(said(await send(cmd("verify", [{ name: "user", value: "1" }]))), /Only moderators/, "members can't verify themselves");
+	const mod = member("9", String(1 << 28));
+	assert.match(said(await send(cmd("verify", [{ name: "user", value: "2" }], mod))), /hasn't used \/link/);
+	assert.match(said(await send(cmd("verify", [{ name: "user", value: "1" }], mod))), /Foxy Fox is verified/);
+
+	const list = v.whitelist() as unknown as { salt: string; codes: string[] };
+	assert.equal(list.codes.length, 1);
+	assert.equal(list.codes[0], nameCode(list.salt, "  foxy FOX "), "the world's code ignores case and spaces");
+	assert.ok(!JSON.stringify(list).toLowerCase().includes("foxy"), "no names in what the world reads");
+
+	assert.match(said(await send(cmd("link", [{ name: "name", value: "New Name" }]))), /verifying again/);
+	assert.equal((v.whitelist() as unknown as { codes: string[] }).codes.length, 0, "a new name needs verifying again");
+	assert.match(said(await send(cmd("whitelist", [], mod))), /^0 verified/);
 });

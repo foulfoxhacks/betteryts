@@ -20,6 +20,11 @@ packages and BetterYTS Music have their own changelogs.
 - **BetterYTS Stream Desktop → world:** the app sends its TikTok, Twitch and YouTube chat to a world
   (show-only, since the app handles the commands) and links the world to each new session. The venue
   key stays in the system keychain.
+- **Verified members for worlds:** a world's own Discord app keeps a list of verified members
+  through slash commands (`/link`, `/verify`, `/unverify`, `/whitelist`) sent to
+  `/api/stream/v1/venues/{name}/discord`. Every request must be signed by the app; no bot token is
+  stored. Worlds read `/vrc/whitelist/{name}`: scrambled name codes, never names. New world link
+  setting: `discordApp`. `scripts/discord-commands.mjs` registers the commands.
 - **Spotify track links in requests** are matched to the same song on YouTube (title, artist,
   length; poor matches are refused). Spotify audio itself can't play outside Spotify's apps.
 

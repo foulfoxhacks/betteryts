@@ -18,9 +18,9 @@ test("openapi: valid shape and complete", () => {
 		assert.ok(ok, `/api lists ${l} but openapi.ts doesn't describe it`);
 	}
 	for (const [path, item] of Object.entries(doc.paths)) {
-		const ops = item as { get?: { parameters?: { in: string; name: string }[] }; post?: { requestBody?: unknown } };
+		const ops = item as { get?: { parameters?: { in: string; name: string }[] }; post?: { requestBody?: unknown; parameters?: { in: string; name: string }[] } };
 		assert.ok(ops.get || ops.post?.requestBody, `${path} has a GET or a POST with a body`);
-		const params = ops.get?.parameters ?? [];
+		const params = ops.get?.parameters ?? ops.post?.parameters ?? [];
 		for (const name of [...path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])) assert.ok(params.some((x) => x.in === "path" && x.name === name), `${path} declares {${name}}`);
 	}
 });

@@ -33,6 +33,7 @@ import { type Fail, randomToken, SCOPES, type Scope, sha256, type StreamSession 
 import { type ChatLine, type CommunityEvent, INVITE_RE, type StreamVenue, VENUE_RE, type VenueSettings } from "./venue.ts";
 import type { ClientOptions } from "../lib/types.ts";
 import { clientNet } from "../vrc/links-core.ts";
+import { DISCORD_KEY_RE } from "./whitelist.ts";
 
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -113,7 +114,7 @@ async function submitAndResolve(stub: StreamSession, event: SongRequestEvent, op
 	return stub.settle(first.id, resolution);
 }
 
-const VENUE_FIELDS = ["session", "twitch", "twitchCommands", "discord", "announcement", "events", "key"];
+const VENUE_FIELDS = ["session", "twitch", "twitchCommands", "discord", "discordApp", "announcement", "events", "key"];
 
 async function venueRoute(req: Request, name: string, rest: string, ns: Namespace, bearer: string, origin: string | null): Promise<Response> {
 	const vns = venues();
@@ -126,6 +127,14 @@ async function venueRoute(req: Request, name: string, rest: string, ns: Namespac
 	if (rest === "socket") {
 		if (req.headers.get("Upgrade")?.toLowerCase() !== "websocket") return fail("invalid_input", "Open this as a WebSocket.", 426);
 		return venue.fetch(req);
+	}
+	if (rest === "discord") {
+		// Discord's interactions URL: signed by the world's own Discord app, checked inside the venue.
+		if (req.method !== "POST") return fail("method_not_allowed", "Use POST.", 405);
+		const raw = await req.text();
+		if (raw.length > 16_000) return fail("invalid_input", "Too large.", 413);
+		const r = await venue.discordInteraction(raw, req.headers.get("X-Signature-Ed25519") ?? "", req.headers.get("X-Signature-Timestamp") ?? "");
+		return Response.json(r.body, { status: r.status });
 	}
 	if (rest === "chat") {
 		if (req.method !== "POST") return fail("method_not_allowed", "Use POST.", 405);
@@ -146,6 +155,7 @@ async function venueRoute(req: Request, name: string, rest: string, ns: Namespac
 	// Linking a session uses the bearer token for the session, so the key may come in the body instead of a header.
 	if (!keyHash) keyHash = await hashKey(body.key);
 	if (body.discord !== undefined && body.discord !== null && (typeof body.discord !== "string" || !INVITE_RE.test(body.discord))) return fail("invalid_input", "discord is the code at the end of a Discord invite link, or null.");
+	if (body.discordApp !== undefined && body.discordApp !== null && (typeof body.discordApp !== "string" || !DISCORD_KEY_RE.test(body.discordApp.toLowerCase()))) return fail("invalid_input", "discordApp is your Discord app's public key (64 hex characters), or null.");
 	if (body.announcement !== undefined && typeof body.announcement !== "string") return fail("invalid_input", "announcement is a short text.");
 	if (body.events !== undefined && (!Array.isArray(body.events) || body.events.length > 4 || !body.events.every((e) => e && typeof e === "object" && typeof (e as CommunityEvent).when === "string" && typeof (e as CommunityEvent).name === "string"))) return fail("invalid_input", "events is a list of up to 4 { when, name } entries.");
 	if (body.twitch !== undefined && body.twitch !== null && (typeof body.twitch !== "string" || !/^[a-z0-9_]{3,25}$/i.test(body.twitch))) return fail("invalid_input", "twitch is a Twitch channel name, or null.");
